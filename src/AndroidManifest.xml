@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.local.partflow" android:versionCode="2" android:versionName="1.0.1">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />
+    <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="顺码" android:icon="@mipmap/ic_launcher" android:theme="@style/PartFlowTheme" android:supportsRtl="true">
+        <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

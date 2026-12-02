@@ -1,0 +1,574 @@
+(() => {
+  'use strict';
+  const M = SortQR;
+  const $ = id => document.getElementById(id);
+  const native = window.PartFlowAndroid;
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const make = (tag, cls, text) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  };
+  const icon = name => {
+    const s = document.createElementNS(svgNS, 'svg');
+    s.classList.add('icon'); s.setAttribute('aria-hidden', 'true');
+    const u = document.createElementNS(svgNS, 'use'); u.setAttribute('href', `#i-${name}`); s.append(u);
+    return s;
+  };
+  function button(label, cls, fn, symbol, suffix) {
+    const b = make('button', `btn ${cls}`); b.type = 'button';
+    if (symbol && !suffix) b.append(icon(symbol));
+    b.append(label);
+    if (symbol && suffix) b.append(icon(symbol));
+    b.addEventListener('click', fn); return b;
+  }
+  function read(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+  }
+  function save(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch { tell('本机空间不足或存储不可用，改动可能无法续用。'); return false; }
+  }
+  let toastTimer;
+  function tell(msg) {
+    clearTimeout(toastTimer);
+    $('notice').textContent = msg;
+    toastTimer = setTimeout(() => { $('notice').textContent = ''; }, 4200);
+  }
+  async function copy(text) {
+    if (native) { native.copy(text); return true; }
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch { return false; }
+  }
+  async function paste() {
+    try { return native ? native.paste() : await navigator.clipboard.readText(); }
+    catch { return ''; }
+  }
+  let wake;
+  let wakeRequest = false;
+  let db;
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('partflow-local', 1);
+      req.onupgradeneeded = () => {
+        const store = req.result.createObjectStore('catalog', {keyPath: 'code'});
+        for (const seed of M.seeds()) store.add(seed);
+      };
+      req.onblocked = () => reject(new Error('请先关闭其他顺码窗口。'));
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => resolve(req.result);
+    });
+  }
+  function tx(mode, apply) {
+    return new Promise((resolve, reject) => {
+      if (!db) { reject(new Error('本机料号库未打开。')); return; }
+      const t = db.transaction('catalog', mode);
+      let result;
+      t.oncomplete = () => resolve(result?.result);
+      t.onabort = () => reject(t.error || new Error('保存中断。'));
+      try { result = apply(t.objectStore('catalog')); }
+      catch (e) { t.abort(); reject(e); }
+    });
+  }
+  let catalog = new Map(), lookup = new Map(), loaded = false;
+  function setCatalog(entries) {
+    lookup = M.index(entries); catalog = new Map(entries.map(e => [e.code, e])); render();
+  }
+  let page = 'queue';
+  let draftTimer;
+  let preferences = read('partflow-preferences', {});
+  let job = null, cursor = 0;
+  let scanGeneration = 0;
+  let acceptedAt = -Infinity;
+  const savedJob = read('partflow-job', null);
+  if (typeof savedJob?.text === 'string') {
+    const parsed = M.parse(savedJob.text);
+    if (parsed.items) {
+      job = {...parsed, text: savedJob.text};
+      cursor = Number.isInteger(savedJob.cursor) ? Math.max(0, Math.min(savedJob.cursor, job.items.length)) : 0;
+    }
+  }
+  const storedDraft = read('partflow-draft', '');
+  $('draft').value = typeof storedDraft === 'string' ? storedDraft : '';
+  $('prompt-text').textContent = M.PROMPT;
+  $('boost').checked = preferences.boost === true;
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  function setTheme() {
+    document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light';
+    native?.setDark(dark.matches);
+  }
+  dark.addEventListener('change', setTheme); setTheme();
+  function persistJob(nextJob, nextCursor) {
+    return save('partflow-job', nextJob ? {text: nextJob.text, cursor: nextCursor} : null);
+  }
+  function persistDraft() {
+    clearTimeout(draftTimer); draftTimer = undefined;
+    const value = $('draft').value;
+    if (value.length <= M.MAX_TEXT) save('partflow-draft', value);
+  }
+  async function syncDisplay() {
+    const scanning = page === 'scan' && cursor < (job?.items.length || 0);
+    if (native) { native.scanMode(scanning, $('boost').checked); return; }
+    if (!scanning) { if (wake) { const old = wake; wake = null; await old.release().catch(() => {}); } return; }
+    if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || wake || wakeRequest) return;
+    wakeRequest = true;
+    try {
+      const lock = await navigator.wakeLock.request('screen');
+      if (page !== 'scan' || cursor >= job.items.length) await lock.release();
+      else {
+        wake = lock;
+        lock.addEventListener('release', () => { if (wake === lock) wake = null; });
+      }
+    } catch {} finally { wakeRequest = false; }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { if (draftTimer) persistDraft(); }
+    else syncDisplay();
+  });
+  function go(target, focus = true) {
+    if (target === 'scan' && (!job || !loaded)) return;
+    const changed = page !== target;
+    if (page === 'scan' && target !== page) scanGeneration++;
+    page = target;
+    const isScan = page === 'scan';
+    document.body.classList.toggle('scanning', isScan);
+    $('topbar').hidden = $('dock').hidden = isScan;
+    for (const key of ['queue', 'library', 'settings', 'scan']) $(`page-${key}`).hidden = key !== page;
+    for (const b of document.querySelectorAll('.nav-btn')) {
+      if (b.dataset.page === page) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    }
+    render(); syncDisplay();
+    if (changed) window.scrollTo(0, 0);
+    if (focus && changed) $(`${page}-title`).focus({preventScroll: true});
+  }
+  document.querySelector('.skip').addEventListener('click', e => { e.preventDefault(); $('main').focus(); });
+  for (const b of document.querySelectorAll('.nav-btn')) b.onclick = () => go(b.dataset.page);
+  $('exit-scan').onclick = () => go('queue');
+  $('boost').onchange = () => { preferences.boost = $('boost').checked; save('partflow-preferences', preferences); syncDisplay(); };
+  window.partFlowBack = () => {
+    for (const id of ['confirm-dialog', 'edit-dialog']) {
+      const dialog = $(id);
+      if (!dialog.open) continue;
+      if (id === 'edit-dialog' && (editBusy || imageBusy)) return true;
+      dialog.close('cancel'); return true;
+    }
+    if (page !== 'queue') { go('queue'); return true; }
+    return false;
+  };
+  window.partFlowNativeMessage = tell;
+  const confirmBox = $('confirm-dialog');
+  function ask(title, message, ok = '确认') {
+    if (confirmBox.open) return Promise.resolve(false);
+    $('confirm-title').textContent = title; $('confirm-message').textContent = message; $('confirm-ok').textContent = ok;
+    confirmBox.returnValue = 'cancel';
+    return new Promise(resolve => {
+      confirmBox.addEventListener('close', () => resolve(confirmBox.returnValue === 'ok'), {once: true});
+      confirmBox.showModal();
+    });
+  }
+  function hideErrors() { $('job-errors').hidden = true; $('draft').removeAttribute('aria-invalid'); }
+  function showErrors(errors) {
+    const p = $('job-errors'); p.replaceChildren(make('h2', '', '清单需要核对'));
+    const list = make('ul'); for (const err of errors) list.append(make('li', '', err)); p.append(list);
+    p.hidden = false; $('draft').setAttribute('aria-invalid', 'true'); p.focus();
+  }
+  $('draft').addEventListener('input', () => { hideErrors(); clearTimeout(draftTimer); draftTimer = setTimeout(persistDraft, 280); });
+  function putDraft(text) {
+    if (text.length > M.MAX_TEXT) { tell('清单文本太长，未粘贴。'); return false; }
+    $('draft').value = text; hideErrors(); persistDraft(); return true;
+  }
+  $('paste').onclick = async () => {
+    const text = await paste();
+    if (!text) { $('draft').focus(); tell('未读到文本，可以长按输入框手动粘贴。'); return; }
+    if (putDraft(text)) tell('已粘贴。请对照原单后校验。');
+  };
+  $('sample').onclick = async () => {
+    if ($('draft').value.trim() && $('draft').value !== M.SAMPLE && !await ask('替换输入框？', '会载入这张排序单样例。已校验的清单和进度不受影响。', '载入样例')) return;
+    if (putDraft(M.SAMPLE)) tell('已载入 8 个料号、48 个地址的样例。');
+  };
+  $('validate').onclick = async () => {
+    const text = $('draft').value;
+    const parsed = M.parse(text);
+    if (!parsed.items) { showErrors(parsed.errors); return; }
+    const same = job?.signature === parsed.signature;
+    if (!same && cursor > 0 && !await ask('更换当前清单？', '新清单的扫描顺序与当前不同，继续会清除当前扫码进度。', '更换清单')) return;
+    const next = {...parsed, text};
+    if (!persistJob(next, same ? cursor : 0)) return;
+    job = next; if (!same) cursor = 0;
+    hideErrors(); renderJob(); $('job-heading')?.focus();
+    if (same && cursor > 0) tell('扫码顺序与当前清单相同，已保留进度。新的一单请先重置扫码进度。');
+  };
+  const jobPanel = $('active-job');
+  function missingItems() {
+    const list = new Map();
+    if (loaded && job) for (const item of job.items) {
+      const entry = lookup.get(item.code);
+      if (!entry?.image) list.set(entry?.code || item.code, {source: item.code, entry});
+    }
+    return list;
+  }
+  function jobStatus(code) {
+    if (!loaded) return '读取中';
+    return lookup.get(code)?.image ? '已配图' : '待配图';
+  }
+  function renderJob() {
+    jobPanel.replaceChildren(); jobPanel.hidden = !job;
+    if (!job) return;
+    const pending = missingItems();
+    const total = job.items.length;
+    const card = make('section', 'card job-card'); card.setAttribute('aria-labelledby', 'job-heading');
+    const head = make('div', 'job-head');
+    const title = make('h2', '', '当前清单'); title.id = 'job-heading'; title.tabIndex = -1;
+    const badge = make('span', `badge ${loaded && pending.size === 0 ? 'badge-ok' : 'badge-warn'}`, !loaded ? '料号库未就绪' : pending.size ? `缺图 ${pending.size} 个料号` : cursor === total ? '已确认完毕' : '已配齐');
+    head.append(title, badge); card.append(head);
+    const metrics = make('div', 'metrics');
+    for (const [value, label] of [[`${job.first}–${job.last}`, '地址范围'], [`${total}`, '总件数'], [`${cursor}/${total}`, '已确认']]) {
+      const m = make('div', 'metric'); m.append(make('strong', '', value), make('small', '', label)); metrics.append(m);
+    }
+    card.append(metrics);
+    card.append(make('p', 'job-note', !loaded ? '清单已校验，料号库读取完成后才能开始。' : pending.size ? '先给以下料号补图。缺图时不会开始扫码。' : '先核对原单并确认二维码可复用。扫码枪录入成功后，再确认当前件。'));
+    if (pending.size) {
+      const group = make('div', 'pending-list');
+      for (const [key, {source, entry}] of pending) {
+        const b = make('button', 'pending-line'); b.type = 'button';
+        const details = make('div'); details.append(make('strong', 'mono', key));
+        if (source !== key) details.append(make('div', 'tiny mono', source));
+        b.append(details, make('span', 'btn-label', '添加图片')); b.onclick = () => openEdit(entry, key); group.append(b);
+      }
+      card.append(group);
+    } else {
+      const start = button(cursor === total ? '查看完成记录' : cursor ? '继续扫码' : '开始扫码', 'primary full', startScan, 'scan');
+      start.disabled = !loaded; card.append(start);
+    }
+    const details = make('details', 'details');
+    details.append(make('summary', '', `核对顺序 · ${total} 件`));
+    details.addEventListener('toggle', () => {
+      if (!details.open || details.querySelector('ol')) return;
+      const list = make('ol', 'seq-list'); list.tabIndex = 0; list.setAttribute('aria-label', '按料车地址升序排列的清单');
+      for (const {slot, code} of job.items) {
+        const entry = lookup.get(code);
+        const line = make('li'); const label = make('div', 'mono', entry?.code || code);
+        if (entry && entry.code !== code) label.append(make('div', 'tiny', code));
+        line.append(make('span', 'seq-slot mono', String(slot)), label, make('span', 'tiny', jobStatus(code))); list.append(line);
+      }
+      details.append(list);
+    });
+    card.append(details);
+    if (cursor > 0) {
+      card.append(make('p', 'hint', '如果是顺序相同的新一单，扫码前请先重置进度。'));
+      card.append(button('重置扫码进度', 'text', async () => {
+        if (await ask('从头扫码？', '这只会重置 App 里的进度，不会撤销扫码枪已录入的记录。', '重置进度') && persistJob(job, 0)) {
+          cursor = 0; renderJob(); $('job-heading')?.focus(); tell('已重置，请和现场系统记录核对。');
+        }
+      }));
+    }
+    jobPanel.append(card);
+  }
+  async function startScan() {
+    if (!loaded || !job || missingItems().size) return;
+    if (cursor === 0 && !read('partflow-first-scan', false)) {
+      if (!await ask('确认可以扫屏复用？', '若二维码含随实物变化的单件码或批次，必须扫实物。请先用现场扫码枪试扫并核对内容；App 不会自动接收扫码枪的结果。', '已确认，开始')) return;
+      save('partflow-first-scan', true);
+    }
+    go('scan');
+  }
+  let libraryURLs = [];
+  function discardLibraryURLs() { for (const url of libraryURLs) URL.revokeObjectURL(url); libraryURLs = []; }
+  function renderCatalog() {
+    if (page !== 'library') { $('catalog').replaceChildren(); discardLibraryURLs(); return; }
+    const list = $('catalog'); list.replaceChildren(); discardLibraryURLs();
+    $('add-code').disabled = !loaded;
+    const entries = Array.from(catalog.values());
+    const ready = entries.filter(e => e.image).length;
+    $('catalog-count').textContent = loaded ? `${ready}/${entries.length} 已配图` : '未就绪';
+    const query = $('search').value.normalize('NFKC').trim().toUpperCase();
+    const found = entries.filter(e => [e.code, e.note.toUpperCase(), ...e.aliases].some(k => k.includes(query)));
+    if (!found.length) {
+      const empty = make('div', 'card empty');
+      empty.append(make('h2', '', !loaded ? '料号库尚未就绪' : query ? '没有匹配的料号' : '料号库还是空的'),
+        make('p', '', !loaded ? '如果长时间未就绪，请重新打开 App。' : query ? '换一个料号、别名或备注试试。' : '先新增料号，再为它选择二维码图片。'));
+      if (loaded && !query) empty.append(button('新增料号', 'primary', () => openEdit(), 'plus'));
+      list.append(empty); return;
+    }
+    const fragment = document.createDocumentFragment();
+    for (const entry of found) {
+      const b = make('button', 'catalog-row'); b.type = 'button';
+      const thumb = make('span', 'catalog-thumb'); thumb.setAttribute('aria-hidden', 'true');
+      if (entry.image) {
+        const img = make('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+        const url = URL.createObjectURL(entry.thumb || entry.image); libraryURLs.push(url); img.src = url; thumb.append(img);
+      } else thumb.append(icon('image'));
+      const label = make('span', 'catalog-text'); label.append(make('strong', 'mono', entry.code));
+      if (entry.note) label.append(make('span', 'tiny', entry.note));
+      b.append(thumb, label, make('span', `badge ${entry.image ? 'badge-ok' : 'badge-warn'}`, entry.image ? '已配图' : '待上传'));
+      b.onclick = () => openEdit(entry); fragment.append(b);
+    }
+    list.append(fragment);
+  }
+  $('search').oninput = renderCatalog;
+  $('add-code').onclick = () => openEdit();
+  let scanURL;
+  function releaseScan() {
+    if (scanURL) { URL.revokeObjectURL(scanURL); scanURL = null; }
+    $('scan-content').replaceChildren();
+  }
+  function renderScan(continueFocus = false) {
+    releaseScan();
+    if (page !== 'scan' || !job || !loaded) return;
+    const gen = ++scanGeneration;
+    const total = job.items.length;
+    const root = $('scan-content');
+    $('undo').disabled = cursor === 0;
+    if (cursor === total) {
+      const card = make('section', 'card empty done'); const symbol = make('div', 'info-icon'); symbol.append(icon('check'));
+      const heading = make('h2', '', '清单已确认完毕'); heading.tabIndex = -1;
+      card.append(symbol, heading, make('p', '', `${total} / ${total} 件 · 地址 ${job.first}–${job.last}。请与现场系统核对结果。`));
+      const actions = make('div', 'row wrap'); actions.append(button('返回清单', 'primary', () => go('queue'), 'arrow', true));
+      card.append(actions); root.append(card); $('scan-announcement').textContent = `已手动确认全部 ${total} 件。`;
+      syncDisplay(); return;
+    }
+    const item = job.items[cursor]; const entry = lookup.get(item.code);
+    const top = make('div', 'scan-top'); const slot = make('div'); const label = make('div', 'scan-id');
+    slot.append(make('span', 'overline', '料车地址'), make('strong', 'scan-slot', `${item.slot}`));
+    label.append(make('span', 'overline', `第 ${cursor + 1} / ${total} 件`), make('strong', 'mono', entry?.code || item.code));
+    if (entry && item.code !== entry.code) label.append(make('span', 'tiny mono', item.code));
+    top.append(slot, label); root.append(top);
+    const progress = make('progress', 'scan-progress'); progress.max = total; progress.value = cursor; progress.setAttribute('aria-label', `已手动确认 ${cursor} / ${total} 件`);
+    root.append(progress);
+    if (!entry?.image) {
+      const error = make('div', 'card scan-missing'); error.append(make('h2', '', '当前料号缺图'), make('p', 'hint', '返回清单补齐后，再继续扫码。')); root.append(error); return;
+    }
+    const frame = make('div', 'scan-frame'); const img = make('img');
+    img.alt = `地址 ${item.slot}、料号 ${entry.code} 的原始二维码图片`;
+    const panel = make('div', 'scan-actions');
+    const advance = button(cursor === total - 1 ? '已扫，完成清单' : '已扫，下一件', 'primary full', event => {
+      const now = performance.now();
+      if (gen !== scanGeneration || now - acceptedAt < 400 || !persistJob(job, cursor + 1)) return;
+      acceptedAt = now; cursor++; renderScan(event.detail === 0);
+      if (cursor === total) root.querySelector('h2')?.focus({preventScroll: true});
+    }, 'check');
+    advance.id = 'advance'; advance.disabled = true;
+    const next = job.items[cursor + 1];
+    panel.append(advance, make('p', 'hint scan-next', next ? `下一地址 ${next.slot} · ${lookup.get(next.code)?.code || next.code}` : '最后一件 · 听到扫码枪确认后再完成'));
+    img.addEventListener('load', () => {
+      if (gen !== scanGeneration) return;
+      advance.disabled = false;
+      if (continueFocus && document.activeElement === document.body) advance.focus({preventScroll: true});
+    }, {once: true});
+    img.addEventListener('error', () => {
+      if (gen !== scanGeneration) return;
+      frame.replaceChildren(make('p', 'scan-missing', '图片无法显示。请退出扫码，去料号库替换原图。'));
+      $('scan-announcement').textContent = '图片无法显示，不能确认当前件。';
+    }, {once: true});
+    scanURL = URL.createObjectURL(entry.image); img.src = scanURL; frame.append(img); root.append(frame, panel);
+    $('scan-announcement').textContent = `第 ${cursor + 1} 件，地址 ${item.slot}，料号 ${entry.code}。`;
+  }
+  $('undo').onclick = async () => {
+    if (!job || !cursor || !await ask('回到上一件？', '这不会撤销扫码枪在现场系统的录入。请核对后，避免重复扫描。', '回到上一件')) return;
+    if (!persistJob(job, cursor - 1)) return;
+    cursor--; renderScan(); syncDisplay(); $('scan-title').focus({preventScroll: true});
+  };
+  function render() { renderJob(); renderCatalog(); renderScan(); }
+  const editDialog = $('edit-dialog');
+  let editEntry, editImage, editThumb, editURL, editBusy = false, imageBusy = false, catalogBusy = false;
+  function releaseEdit() { if (editURL) URL.revokeObjectURL(editURL); editURL = null; }
+  function previewEdit() {
+    releaseEdit(); const preview = $('edit-preview'); preview.replaceChildren();
+    if (editImage) {
+      const image = make('img'); image.alt = '拟保存的二维码图片预览';
+      editURL = URL.createObjectURL(editThumb || editImage); image.src = editURL; preview.append(image);
+    } else preview.append(icon('image'), make('span', '', '还没有二维码图片'));
+    const chooser = $('pick-image'); chooser.replaceChildren(icon('image'), editImage ? '更换图片' : '选择图片');
+  }
+  function fieldError(detail) { $('edit-error').textContent = detail; $('edit-error').hidden = !detail; }
+  function editLock() {
+    for (const id of ['save-code', 'delete-code', 'pick-image', 'edit-close']) $(id).disabled = editBusy || imageBusy;
+  }
+  function openEdit(entry, suggest = '') {
+    if (!loaded || editDialog.open || catalogBusy) return;
+    editEntry = entry; editImage = entry?.image || null; editThumb = entry?.thumb || null;
+    $('edit-title').textContent = entry ? '编辑料号' : '新增料号';
+    $('edit-code').value = entry?.code || suggest;
+    $('edit-note').value = entry?.note || '';
+    $('edit-aliases').value = entry?.aliases.join(', ') || '';
+    $('delete-code').hidden = !entry; $('image-file').value = '';
+    fieldError(''); previewEdit(); editLock(); editDialog.showModal();
+  }
+  editDialog.addEventListener('cancel', e => { if (editBusy || imageBusy) e.preventDefault(); });
+  editDialog.addEventListener('close', () => { releaseEdit(); editImage = editThumb = null; });
+  $('edit-close').onclick = () => editDialog.close();
+  $('pick-image').onclick = () => $('image-file').click();
+  function typeOf(bytes) {
+    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) return 'image/png';
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+    if (String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') return 'image/webp';
+    return '';
+  }
+  async function prepareImage(file) {
+    if (file.size < 12 || file.size > M.MAX_IMAGE) throw new Error('请选择不超过 8 MB 的 PNG、JPG 或 WebP 图片。');
+    const type = typeOf(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+    if (!type) throw new Error('图片格式不支持，请选择 PNG、JPG 或 WebP 原图。');
+    const image = file.slice(0, file.size, type);
+    const url = URL.createObjectURL(image);
+    const preview = new Image();
+    try {
+      preview.src = url; await preview.decode();
+      if (preview.naturalWidth < 12 || preview.naturalHeight < 12) throw new Error();
+      const scale = Math.min(1, 144 / Math.max(preview.naturalWidth, preview.naturalHeight));
+      const canvas = make('canvas'); canvas.width = Math.max(1, Math.round(preview.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(preview.naturalHeight * scale));
+      canvas.getContext('2d').drawImage(preview, 0, 0, canvas.width, canvas.height);
+      const thumb = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      return {image, thumb};
+    } catch { throw new Error('图片无法读取，或尺寸太小。请换一张清晰原图。'); }
+    finally { URL.revokeObjectURL(url); }
+  }
+  $('image-file').onchange = async () => {
+    const file = $('image-file').files[0]; $('image-file').value = '';
+    if (!file || !editDialog.open) return;
+    imageBusy = true; editLock(); fieldError('');
+    try { const result = await prepareImage(file); editImage = result.image; editThumb = result.thumb; previewEdit(); }
+    catch (e) { fieldError(e.message); }
+    finally { imageBusy = false; editLock(); $('pick-image').focus({preventScroll: true}); }
+  };
+  function makeEntry(codeValue, note, aliasList, image, thumb) {
+    const code = M.codeOf(codeValue);
+    if (!M.codePattern.test(code)) throw new Error('请输入有效料号：1–64 个大写英数字，可含 . _ / -。');
+    const aliases = Array.from(new Set(aliasList.map(M.codeOf))).filter(key => key && key !== code);
+    if (aliases.length > 8 || aliases.some(key => !M.codePattern.test(key))) throw new Error('别名格式与料号相同，最多 8 个。');
+    if (typeof note !== 'string' || note.length > 100) throw new Error('备注最多 100 个字符。');
+    return {code, note: note.trim(), aliases, image, thumb};
+  }
+  function orderImpact(nextIndex) {
+    return cursor > 0 && job?.items.some(({code}) => {
+      const before = lookup.get(code); const after = nextIndex.get(code);
+      return before?.code !== after?.code || before?.image !== after?.image;
+    });
+  }
+  async function commitCatalog(entries, change) {
+    const nextIndex = M.index(entries);
+    if (orderImpact(nextIndex)) {
+      if (!await ask('料号映射会影响当前清单', '当前清单已有扫码进度。为避免混用新旧码图，这次修改会重置 App 进度；不会撤销现场系统记录。', '继续并重置')) return false;
+      if (!persistJob(job, 0)) return false;
+      cursor = 0;
+    }
+    try { await tx('readwrite', change); }
+    catch { render(); throw new Error('无法保存料号库，请检查本机剩余存储空间。'); }
+    setCatalog(entries); return true;
+  }
+  $('edit-form').onsubmit = async e => {
+    e.preventDefault(); if (editBusy || imageBusy || catalogBusy) return;
+    editBusy = true; editLock(); fieldError('');
+    try {
+      const aliases = $('edit-aliases').value.normalize('NFKC').split(/[,、]/);
+      const entry = makeEntry($('edit-code').value, $('edit-note').value, aliases, editImage, editThumb);
+      const oldCode = editEntry?.code;
+      const entries = [...catalog.values()];
+      const index = entries.findIndex(item => item.code === oldCode);
+      if (index < 0) entries.push(entry); else entries[index] = entry;
+      if (await commitCatalog(entries, s => { if (oldCode && oldCode !== entry.code) s.delete(oldCode); s.put(entry); })) {
+        editDialog.close(); tell(editImage ? '已保存料号和二维码图片。' : '已保存料号，稍后可补图。');
+        (page === 'queue' ? $('job-heading') : $('search'))?.focus({preventScroll: true});
+      }
+    } catch (err) { fieldError(err.message); }
+    finally { editBusy = false; editLock(); }
+  };
+  $('delete-code').onclick = async () => {
+    if (!editEntry || editBusy || imageBusy || catalogBusy) return;
+    editBusy = true; editLock(); fieldError('');
+    try {
+      if (!await ask(`删除 ${editEntry.code}？`, '这会删除本机的料号、别名和二维码图片。', '删除料号')) return;
+      const code = editEntry.code;
+      if (await commitCatalog([...catalog.values()].filter(e => e.code !== code), s => s.delete(code))) {
+        editDialog.close(); tell('已删除料号。');
+        (page === 'queue' ? $('job-heading') : $('search'))?.focus({preventScroll: true});
+      }
+    } catch (err) { fieldError(err.message); }
+    finally { editBusy = false; editLock(); }
+  };
+  $('copy-prompt').onclick = async () => tell(await copy(M.PROMPT) ? '已复制提示词。' : '无法自动复制，可展开后手动选择。');
+  function dataURL(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob);
+    });
+  }
+  const BACKUP_ID = 'partflow.catalog/1';
+  async function readBackup(file) {
+    if (file.size > M.MAX_BACKUP) throw new Error('备份超过 64 MB，无法导入。');
+    let parsed;
+    try { parsed = JSON.parse(await file.text()); } catch { throw new Error('无法读取备份。请选择顺码导出的 JSON 文件。'); }
+    if (parsed?.format !== BACKUP_ID || !Array.isArray(parsed.catalog) || parsed.catalog.length > 3000) throw new Error('不是受支持的顺码备份，或料号太多。');
+    const items = [];
+    for (const e of parsed.catalog) {
+      if (typeof e?.code !== 'string' || typeof e.note !== 'string' || !Array.isArray(e.aliases) || e.aliases.length > 8 || e.aliases.some(a => typeof a !== 'string')) throw new Error('备份中的料号或别名格式有误。');
+      let image = null, thumb = null;
+      if (e.image !== null) {
+        const m = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(typeof e.image === 'string' ? e.image : '');
+        if (!m || m[1].length > Math.ceil(M.MAX_IMAGE / 3) * 4) throw new Error(`料号 ${e.code} 的图片在备份中无效。`);
+        let bytes;
+        try { bytes = Uint8Array.from(atob(m[1]), c => c.charCodeAt(0)); }
+        catch { throw new Error(`料号 ${e.code} 的图片在备份中损坏。`); }
+        ({image, thumb} = await prepareImage(new Blob([bytes])));
+      }
+      items.push(makeEntry(e.code, e.note, e.aliases, image, thumb));
+    }
+    M.index(items); return items;
+  }
+  function setCatalogBusy(value) { catalogBusy = value; $('pick-backup').disabled = $('export').disabled = value || !loaded; }
+  $('pick-backup').onclick = () => { if (!catalogBusy && loaded) $('backup-file').click(); };
+  $('backup-file').onchange = async () => {
+    const file = $('backup-file').files[0]; $('backup-file').value = '';
+    if (!file || catalogBusy || !loaded) return;
+    setCatalogBusy(true);
+    try {
+      const items = await readBackup(file);
+      const merged = new Map(catalog); let overlap = 0;
+      for (const entry of items) { if (merged.has(entry.code)) overlap++; merged.set(entry.code, entry); }
+      M.index(merged.values());
+      if (!await ask(`导入 ${items.length} 个料号？`, `未出现在备份中的本机料号会保留。${overlap ? `备份将替换 ${overlap} 个同名料号的图片、备注及别名。` : '没有同名料号。'}`, '合并导入')) return;
+      if (await commitCatalog([...merged.values()], s => { for (const entry of items) s.put(entry); })) tell(`已导入 ${items.length} 个料号。`);
+    } catch (e) { await ask('导入失败', e.message || '未能导入备份。', '知道了'); }
+    finally { setCatalogBusy(false); }
+  };
+  $('export').onclick = async () => {
+    if (!loaded || catalogBusy) return;
+    setCatalogBusy(true);
+    try {
+      const items = []; let size = 64;
+      for (const {code, note, aliases, image} of catalog.values()) {
+        const item = JSON.stringify({code, note, aliases, image: image ? await dataURL(image) : null});
+        size += new Blob([item]).size + 1;
+        if (size > M.MAX_BACKUP) throw new Error('料号库备份超过 64 MB，建议用裁好的码图替换过大的图片后再导出。');
+        items.push(item);
+      }
+      const payload = [`{"format":"${BACKUP_ID}","catalog":[`, items.join(','), ']}'];
+      const name = `partflow-${new Date().toISOString().slice(0, 10)}.json`;
+      if (native) {
+        if (!native.backupBegin()) throw new Error('无法创建临时备份，或已有备份等待保存。');
+        try {
+          for (const part of payload) {
+            for (let i = 0; i < part.length;) {
+              let end = Math.min(i + 131072, part.length);
+              const tail = part.charCodeAt(end - 1);
+              if (end < part.length && tail >= 0xD800 && tail <= 0xDBFF) end--;
+              if (!native.backupAppend(part.slice(i, end))) throw new Error('无法写入临时备份。');
+              i = end;
+            }
+          }
+          if (!native.backupFinish(name)) throw new Error('无法打开保存窗口。');
+        } catch (e) { native.backupAbort(); throw e; }
+      } else {
+        const url = URL.createObjectURL(new Blob(payload, {type: 'application/json'}));
+        const a = make('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
+    } catch (e) { await ask('导出失败', e.message || '未能导出料号库。', '知道了'); }
+    finally { setCatalogBusy(false); }
+  };
+  async function init() {
+    setCatalogBusy(false); render();
+    try { db = await openDb(); const entries = await tx('readonly', s => s.getAll()); M.index(entries); loaded = true; setCatalog(entries); }
+    catch { tell('无法打开本机料号库。请尝试重新打开 App。'); }
+    finally { setCatalogBusy(false); }
+  }
+  init();
+})();

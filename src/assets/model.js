@@ -1,0 +1,97 @@
+(function (root) {
+  'use strict';
+  const HEADER = 'SORTQR/1';
+  const MAX_TEXT = 60000;
+  const MAX_ITEMS = 3000;
+  const MAX_IMAGE = 8 * 1024 * 1024;
+  const MAX_BACKUP = 64 * 1024 * 1024;
+  const codePattern = /^[A-Z0-9][A-Z0-9._/-]{0,63}$/;
+  const codeOf = (s) => s.normalize('NFKC').trim().toUpperCase();
+  const SAMPLE = `SORTQR/1
+RANGE 1-48
+6608509493G79 | 11 | 1,3,5,11,15,17,31,35,37,41,47
+6608509493J16 | 2 | 10,14
+6608509494I66 | 3 | 19,21,25
+6608509494G79 | 11 | 2,4,6,12,16,18,32,36,38,42,48
+6608509493I66 | 3 | 20,22,26
+6608509493K34 | 8 | 7,23,27,29,33,39,43,45
+6608509494K34 | 8 | 8,24,28,30,34,40,44,46
+6608509494J16 | 2 | 9,13`;
+  const SEED_CODES = `9494I66 9493I66 9494K34 9493K34 9494G79 9493G79 9494C49 9493C49 9494E62 9493E62 9494C34 9493C34 9494J16 9493J16 9494GC4 9493GC4 3261 3262 3263 3264`.split(' ');
+  const knownAliases = new Map(SAMPLE.split('\n').slice(2).map(line => {
+    const full = line.split(' | ')[0];
+    return [full.slice(6), full];
+  }));
+  const seeds = () => SEED_CODES.map(code => ({code, note: '雾灯', aliases: knownAliases.has(code) ? [knownAliases.get(code)] : [], image: null}));
+  function index(entries) {
+    const map = new Map();
+    for (const entry of entries) {
+      for (const key of new Set([entry.code, ...entry.aliases])) {
+        if (map.has(key)) throw new Error(`${key} 已用于料号 ${map.get(key).code}，不能同时指向两个料号。`);
+        map.set(key, entry);
+      }
+    }
+    return map;
+  }
+  const PROMPT = `你是「顺码」App 的排序单转录助手。只读取我照片中下方标题为「零件汇总」的表格。忽略上方「零件信息」表及其「序号」列，忽略页眉、VIN 和其他信息。
+
+从「零件汇总」逐行抄录「零件号」「数量」「料车地址」。零件号按原字抄录，用大写英数字，保留前导零；仔细区分 I/1、O/0。数量用表上印的数量，不要用数出来的地址数替换。把同一行的地址全部抄下来，地址之间用英文半角逗号；不要把料车地址当成行序、位号或数量。照片有换行时，把属于同一格的地址合在一行。同料号如果在原表分成几行，逐行保留。
+
+仅输出一个 text 代码块，不加解释。代码块内第一行固定 SORTQR/1，第二行是 RANGE 起始地址-结束地址，之后每个表格行对应一行：零件号 | 数量 | 料车地址。对完整清单，RANGE 是整单应扫范围（例如 1-48）；仅当表格完整、凭原表数量和地址可确认完整范围时才填写。不要用页码或上表序号推断范围。某格看不清填 ?、范围不能确认填 RANGE ?；表格裁切、不完整、数量和地址个数不一致、地址重号或断号时，不要猜测、补号、删号或替换原值。App 会提示返查。
+
+格式示例（以下是假数据，不要抄进实际结果）：
+SORTQR/1
+RANGE 1-4
+00001A | 2 | 1,3
+00001B | 2 | 2,4`;
+
+  function parse(source) {
+    if (source.length > MAX_TEXT) return {errors: ['文本太长，请按实际清单拆分。']};
+    let text = source.normalize('NFKC').replace(/\r\n?/g, '\n').trim();
+    text = text.replace(/^```[\w-]*[ \t]*\n([\s\S]*?)\n```$/, '$1').trim();
+    const lines = text.split('\n').map((str, idx) => ({text: str.trim(), num: idx + 1})).filter(x => x.text);
+    if (lines[0]?.text !== HEADER) return {errors: ['第一行须为 SORTQR/1。请复制整个代码块。']};
+    const range = /^RANGE\s+(\d{1,6})\s*-\s*(\d{1,6})$/.exec(lines[1]?.text || '');
+    const first = Number(range?.[1]);
+    const last = Number(range?.[2]);
+    if (!range || first < 1 || last < first || last - first + 1 > MAX_ITEMS) {
+      return {errors: [`请核对第二行：必须写成 RANGE 起点-终点（例如 RANGE 1-48，最多 ${MAX_ITEMS} 件）。` ]};
+    }
+    const errors = [];
+    let omitted = false;
+    const err = message => { if (errors.length < 12) errors.push(message); else omitted = true; };
+    const seen = new Map();
+    for (const line of lines.slice(2)) {
+      const parts = line.text.split('|').map(s => s.trim());
+      const msg = (s) => err(`第 ${line.num} 行：${s}`);
+      if (parts.length !== 3) { msg('请按「料号 | 数量 | 料车地址」填写。'); continue; }
+      const [rawCode, count, ids] = parts;
+      const code = codeOf(rawCode);
+      if (!codePattern.test(code)) { msg('料号无效或有不确定字符，请对照原单。'); continue; }
+      if (!/^\d{1,6}$/.test(count) || +count < 1 || +count > MAX_ITEMS) { msg(`${code} 的数量未确认或无效。`); continue; }
+      const addresses = ids.split(',').map(x => x.trim());
+      if (addresses.some(a => !/^\d{1,6}$/.test(a))) { msg(`${code} 的料车地址必须是逗号分隔的完整数字。`); continue; }
+      if (addresses.length !== +count) msg(`${code} 的数量是 ${+count}，但录入了 ${addresses.length} 个地址。`);
+      for (const address of addresses) {
+        const slot = Number(address);
+        if (slot < first || slot > last) msg(`地址 ${slot} 在 ${first}–${last} 范围之外。`);
+        else if (seen.has(slot)) msg(`地址 ${slot} 重复（也在第 ${seen.get(slot).num} 行）。`);
+        else seen.set(slot, {code, num: line.num});
+      }
+    }
+    if (seen.size !== last - first + 1) {
+      const missing = [];
+      for (let i = first; i <= last; i++) if (!seen.has(i)) missing.push(i);
+      const summary = missing.slice(0, 12).join('、') + (missing.length > 12 ? ' 等' : '');
+      err(`缺 ${missing.length} 个料车地址：${summary}。请对照原单，不要自行补号。`);
+    }
+    if (omitted) errors.push('还有其他问题，修正后请重新校验。');
+    if (errors.length) return {errors};
+    const items = Array.from({length: seen.size}, (_, i) => ({slot: first + i, code: seen.get(first + i).code}));
+    return {errors, items, first, last, signature: JSON.stringify(items)};
+  }
+
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, index, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.SortQR = api;
+})(globalThis);

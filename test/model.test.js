@@ -1,0 +1,48 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const M = require('../src/assets/model.js');
+
+test('photo: 48 addresses, 8 codes and 20 exactly specified seed IDs', () => {
+  const x = M.parse(M.SAMPLE);
+  assert.deepEqual(x.errors, []);
+  assert.equal(x.items.length, 48);
+  assert.deepEqual(x.items.map(i => i.slot), Array.from({length: 48}, (_, i) => i + 1));
+  const seeds = M.seeds();
+  assert.equal(seeds.length, 20);
+  assert.equal(seeds.filter(e => e.aliases.length).length, 8);
+  assert.deepEqual(seeds.slice(-4).map(e => e.code), ['3261', '3262', '3263', '3264']);
+  const map = M.index(seeds);
+  assert.equal(map.size, 28);
+  assert.equal(map.get('6608509493I66').code, '9493I66');
+  assert.equal(map.get('6608509494I66').code, '9494I66');
+  assert.equal(map.has('XXXXXX9493I66'), false);
+  assert.equal(map.has('6608509493C49'), false);
+  assert.ok(x.items.every(i => map.has(i.code)));
+  assert.ok(seeds.every(e => e.image === null));
+  assert.deepEqual(x.items.slice(0, 8).map(i => map.get(i.code).code),
+    ['9493G79', '9494G79', '9493G79', '9494G79', '9493G79', '9494G79', '9493K34', '9494K34']);
+});
+
+test('fences, CRLF, full width punctuation, leading zero, repeated code and numeric order', () => {
+  const x = M.parse('```text\r\nSORTQR/1\r\nRANGE ０９-１１\r\n000a ｜ 2 ｜ 11，09\r\n000a | 1 | 10\r\n```');
+  assert.deepEqual(x.items, [{slot: 9, code: '000A'}, {slot: 10, code: '000A'}, {slot: 11, code: '000A'}]);
+});
+
+test('detects counts, gaps, duplicate and out of range, never returns a partial queue', () => {
+  const x = M.parse('SORTQR/1\nRANGE 1-5\nA | 2 | 2,02,6\nB | 2 | 3,5');
+  assert.equal(x.items, undefined);
+  for (const word of ['数量', '重复', '范围之外', '缺 2']) assert.ok(x.errors.some(e => e.includes(word)), word);
+});
+
+test('? does not silently pass and interval is bounded', () => {
+  for (const text of ['RANGE ?', 'RANGE 0-48', 'RANGE 1-999999', 'RANGE 3-2', 'RANGE 1-1\n? | 1 | 1', 'RANGE 1-1\nA | ? | 1', 'RANGE 1-1\nA | 1 | ?']) {
+    assert.ok(M.parse('SORTQR/1\n' + text).errors.length, text);
+  }
+});
+
+test('cross-catalog duplicate aliases/primary code rejected', () => {
+  const entries = M.seeds();
+  assert.throws(() => M.index([...entries, {code: 'X', aliases: ['9494I66']}]), /9494I66/);
+  assert.throws(() => M.index([...entries, {code: '6608509493I66', aliases: []}]), /6608509493I66/);
+  assert.throws(() => M.index([...entries, {code: '3264', aliases: []}]), /3264/);
+});
