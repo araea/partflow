@@ -27,32 +27,42 @@
     const join = (a, b) => a + (a.endsWith('\r') && b.startsWith('\n') ? '\n' : '') + b;
     return join(join(raw.slice(0, rawOffset(prefix)), value.slice(prefix, value.length - suffix)), raw.slice(rawOffset(old.length - suffix)));
   }
-  // Only the known T=YYMMDD+NNNNNN label format is eligible. Keep the original bytes outside NNNNNN.
-  function serialTemplate(text) {
-    if (typeof text !== 'string') return null;
-    const match = /^([ \t\r\n]*)([A-Za-z0-9._/-]+)#T(\d{6})(\d{6})#V([A-Za-z0-9._/-]+)#([ \t\r\n]*)$/.exec(text);
+  const labelVendors = new Map([['576075', '雾灯'], ['574452', '物产'], ['280088', '乔路铭']]);
+  const labelFields = text => typeof text === 'string' && /^([ \t\r\n]*)([A-Za-z0-9._/-]+)#T(\d+(?:\/\d+){0,2})#V([A-Za-z0-9._/-]+)#([ \t\r\n]*)$/.exec(text);
+  // Change only the serial field, never the label's date, supplier, part ID or surrounding whitespace.
+  function serialTemplate(text, note = '') {
+    const match = labelFields(text);
     if (!match) return null;
-    const [, leading, part, date, digits, vendor, trailing] = match;
-    const year = 2000 + Number(date.slice(0, 2));
-    const month = Number(date.slice(2, 4));
-    const day = Number(date.slice(4));
-    const calendar = new Date(Date.UTC(year, month - 1, day));
-    if (calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+    const [, leading, part, batch, vendor, trailing] = match;
+    const category = catalogCategory(note);
+    if (vendor === '280088' || note.normalize('NFKC').includes('乔路铭') ||
+        (category === '雾灯' && vendor !== '576075') || (category === '物产' && vendor !== '574452')) return null;
+    const isWuchan = vendor === '574452';
+    const dateWidth = isWuchan ? 8 : 6;
+    const width = isWuchan ? 5 : 6;
+    if (batch.length !== dateWidth + width || !/^\d+$/.test(batch)) return null;
+    const date = batch.slice(0, dateWidth), digits = batch.slice(dateWidth);
+    const year = Number(date.slice(0, -4)) + (isWuchan ? 0 : 2000);
+    const month = Number(date.slice(-4, -2)), day = Number(date.slice(-2));
+    const calendar = new Date(0);
+    calendar.setUTCFullYear(year, month - 1, day);
+    if (!year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
     return {
       key: `${part}#T${date}#V${vendor}#`, family: `${part}#V${vendor}#`,
-      digits, prefix: `${leading}${part}#T${date}`, suffix: `#V${vendor}#${trailing}`
+      digits, width, prefix: `${leading}${part}#T${date}`, suffix: `#V${vendor}#${trailing}`
     };
   }
   function issueSerial(template, previous, random = Math.random) {
     const start = previous?.start ?? Number(template.digits);
     const count = previous?.count ?? 0;
     const next = start + count;
-    if (next > 999999) return null;
+    const max = 10 ** template.width - 1;
+    if (next > max) return null;
     // Use the label's number first. Then optionally swap each complete pair, never skipping a number permanently.
     const firstOfPair = count % 2 === 1;
-    const swap = firstOfPair && next < 999999 && random() < 0.5;
+    const swap = firstOfPair && next < max && random() < 0.5;
     const offset = swap ? 1 : (!firstOfPair && previous?.swap ? -1 : 0);
-    const digits = String(next + offset).padStart(6, '0');
+    const digits = String(next + offset).padStart(template.width, '0');
     return {text: template.prefix + digits + template.suffix, sequence: {start, count: count + 1, swap}};
   }
   const MAX_BACKUP = 64 * 1024 * 1024;
@@ -73,7 +83,46 @@ RANGE 1-48
     const full = line.split(' | ')[0];
     return [full.slice(6), full];
   }));
-  const fogSeeds = () => FOG_CODES.map(code => ({code, note: '雾灯', aliases: knownAliases.has(code) ? [knownAliases.get(code)] : [], qrText: null}));
+  // Preserve the local label originals and the two originals provided for the supplier formats.
+  const seedLabels = new Map(Object.entries({
+    '3261': '6608763261#T261011000043#V576075#',
+    '3264': '66087632614#T261012000080#V576075#',
+    '9493C34': 'P6608509493C34#T261118000467#V576075#',
+    '9493C49': 'P6608509493C49#T261124000537#V576075#',
+    '9493E62': 'P6608509493E62#T261006000037#V576075#',
+    '9493G79': 'P6608509493G79#T261106000303#V576075#',
+    '9493I66': 'P6608509493I66#T261124000708#V576075#',
+    '9493J16': 'P6608509493J16#T261118000628#V576075#',
+    '9493K34': 'P6608509493K34#T261128001110#V576075#',
+    '9494C34': 'P6608509494C34#T261106000017#V576075#',
+    '9494C49': 'P6608509494C49#T261122000567#V576075#',
+    '9494E62': 'P6608509494E62#T261006000085#V576075#',
+    '9494G79': 'P6608509494G79#T261124000809#V576075#',
+    '9494I66': 'P6608509494I66#T261105000269#V576075#',
+    '9494J16': 'P6608509494J16#T261108000552#V576075#',
+    '9494K34': 'P6608509494K34#T261126000887#V576075#',
+    '2495BD7': 'P6608382495BD7#T2026112602626#V574452#',
+    '2826BD7': 'P6608692826BD7#T2026/10/5#V280088#'
+  }));
+  function seedWithLabel(code, note, aliases = []) {
+    const original = seedLabels.get(code);
+    if (original) return {code, note, aliases, qrText: original};
+    // Replace the part tail, keeping the label's prefix, date and supplier exact.
+    const sampleCode = note === '物产' ? '2495BD7' : note === '乔路铭' ? '2826BD7' : code.length === 4 ? '3261' : '9493C49';
+    const sample = seedLabels.get(sampleCode);
+    const cut = sample.indexOf('#');
+    let qrText = sample.slice(0, cut - sampleCode.length) + code + sample.slice(cut);
+    const template = serialTemplate(qrText, note);
+    if (template) {
+      // Stable pseudo-random starts so reinstalling/restoring doesn't change the embedded templates.
+      let hash = 2166136261;
+      for (const char of template.key) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+      const start = 1 + (hash >>> 0) % (8 * 10 ** (template.width - 1));
+      qrText = template.prefix + String(start).padStart(template.width, '0') + template.suffix;
+    }
+    return {code, note, aliases, qrText, templateQr: true};
+  }
+  const fogSeeds = () => FOG_CODES.map(code => seedWithLabel(code, '雾灯', knownAliases.has(code) ? [knownAliases.get(code)] : []));
   const vendors = ['物产', '乔路铭'];
   const categories = ['雾灯', ...vendors];
   const positions = ['右后', '左后', '右前', '左前'];
@@ -101,7 +150,7 @@ RANGE 1-48
     });
   }
   const vendorDetails = code => vendorParts.get(code);
-  const vendorSeeds = () => Array.from(vendorParts, ([code, {vendor}]) => ({code, note: vendor, aliases: [], qrText: null}));
+  const vendorSeeds = () => Array.from(vendorParts, ([code, {vendor}]) => seedWithLabel(code, vendor));
   const seeds = () => [...fogSeeds(), ...vendorSeeds()];
   const presetTails = new Set([...FOG_CODES, ...vendorParts.keys()]);
   function catalogCategory(note, scopes = categories) {
@@ -150,9 +199,99 @@ RANGE 1-48
     // Only preset primary codes are eligible, including the four-digit fog-lamp tails.
     if (candidates.length === 1 && presetTails.has(candidates[0].code)) return candidates[0];
   }
-  const PROMPT = `你是「顺码」App 的排序单转录助手。只读取我照片中下方标题为「零件汇总」的表格。忽略上方「零件信息」表及其「序号」列，忽略页眉、VIN 和其他信息。
+  function presetChanges(entries, addMissing) {
+    const used = index(entries.values());
+    const writes = [];
+    let added = 0, filled = 0, conflicts = 0;
+    for (const seed of seeds()) {
+      const entry = entries.get(seed.code);
+      if (entry) {
+        if (seed.qrText && !entry.qrText && !entry.image && entry.note === seed.note) {
+          writes.push({...entry, qrText: seed.qrText, ...(seed.templateQr ? {templateQr: true} : {})}); filled++;
+        }
+      } else if (addMissing) {
+        const keys = [seed.code, ...seed.aliases];
+        if (keys.some(key => used.has(key))) { conflicts++; continue; }
+        for (const key of keys) used.set(key, seed);
+        writes.push(seed); added++;
+      }
+    }
+    return {writes, added, filled, conflicts};
+  }
+  const MAX_BATCH_TEXT = 256000;
+  function batchRows(source, entries, exact) {
+    if (source.length > MAX_BATCH_TEXT) throw new Error('批量文本过长，请分次处理。');
+    const byLabel = new Map();
+    const labelKey = (part, vendor) => `${codeOf(part)}#${codeOf(vendor)}`;
+    for (const entry of entries.values()) {
+      const fields = labelFields(entry.qrText);
+      if (!fields) continue;
+      const key = labelKey(fields[2], fields[4]);
+      if (!byLabel.has(key)) byLabel.set(key, []);
+      byLabel.get(key).push(entry);
+    }
+    const rows = [], used = new Set();
+    for (const [i, raw] of source.split(/\r\n?|\n/).entries()) {
+      if (!raw.trim()) continue;
+      const fail = message => { throw new Error(`第 ${i + 1} 行：${message}`); };
+      if (rows.length >= MAX_ITEMS) fail('每次最多 3000 条。');
+      let code, note = '', qrText = '';
+      const label = labelFields(raw);
+      if (label) {
+        const [, , part, , vendor] = label;
+        const known = byLabel.get(labelKey(part, vendor)) ?? [];
+        const withoutP = /^P\d/i.test(part) ? codeOf(part.slice(1)) : codeOf(part);
+        const partCode = codeOf(part);
+        const eligible = new Set([...known, exact.get(partCode), exact.get(withoutP)].filter(Boolean));
+        if (!eligible.size) {
+          const match = resolvePart(withoutP, exact);
+          if (match) eligible.add(match);
+        }
+        if (eligible.size !== 1) fail('找不到唯一对应料号，请用「料号 | 备注 | 二维码原文」指定。');
+        const entry = [...eligible][0];
+        const category = catalogCategory(entry.note), vendorCategory = labelVendors.get(vendor);
+        if (category && vendorCategory && category !== vendorCategory) fail(`标签供应商与 ${entry.code} 的备注不符，请先核对。`);
+        code = entry.code; qrText = raw;
+      } else {
+        const columns = /^([^|]*)\|([^|]*)\|(.*)$/.exec(raw);
+        if (columns) {
+          code = codeOf(columns[1]); note = columns[2].trim(); qrText = columns[3].trim();
+        } else code = codeOf(raw);
+      }
+      if (!codePattern.test(code)) fail('料号无效，请填料号，或使用「料号 | 备注 | 二维码原文」。');
+      if (note.length > 100) fail('备注最多 100 个字符。');
+      if (qrText && !validQrText(qrText)) fail('二维码原文无效或过长。');
+      if (used.has(code)) fail(`${code} 在同一批次重复。`);
+      used.add(code);
+      rows.push({code, note, qrText});
+    }
+    if (!rows.length) throw new Error('请输入至少一条料号或标签原文。');
+    return rows;
+  }
+  function ocrPrompt(entries = seeds()) {
+    const activeTails = entries.filter(entry => presetTails.has(entry.code)).map(entry => entry.code);
+    const active = new Set(activeTails);
+    const seesTail = code => activeTails.some(tail => code !== tail && code.endsWith(tail));
+    // Keep exact custom mappings and longer/shorter custom suffix candidates from being bypassed by OCR shortening.
+    const preserveExact = [...new Set(entries.flatMap(entry => [entry.code, ...entry.aliases]
+      .filter(code => seesTail(code) && (!active.has(entry.code) || !code.endsWith(entry.code)))))];
+    const competing = entries.map(entry => entry.code).filter(code => !active.has(code) && code.length >= 4
+      && activeTails.some(tail => code.endsWith(tail) || tail.endsWith(code)));
+    const guards = [
+      preserveExact.length && `如果完整料号与这些特殊料号完全相同，保留完整料号，不截短：${preserveExact.join('、')}。`,
+      competing.length && `如果完整料号同时以这些候选中的任一个结尾，也不要截短：${competing.join('、')}。`
+    ].filter(Boolean).join('\n');
+    const tailRule = activeTails.length && guards.length < 6000
+      ? `先辨认表中完整零件号；当且仅当它与以下白名单中的一个尾号完全相同，或恰好以其中唯一一个尾号结尾时，第一列只输出这个尾号（不用输出完整号或同时输出两个）。没有匹配、同时匹配多个或不能确定时，保留完整料号；原字看不清填 ?。不要机械地截最后 7 位，不要自行加减字符或补前缀。\n${categories.map(note => {
+        const tails = (note === '雾灯' ? FOG_CODES : [...vendorParts.keys()].filter(code => vendorParts.get(code).vendor === note)).filter(code => active.has(code));
+        return tails.length ? `${note}：${tails.join('、')}` : '';
+      }).filter(Boolean).join('\n')}${guards ? `\n${guards}` : ''}`
+      : '第一列保留表中的完整零件号，不截短。';
+    return `你是「顺码」App 的排序单转录助手。只读取我照片中下方标题为「零件汇总」的表格。忽略上方「零件信息」表及其「序号」列，忽略页眉、VIN 和其他信息。
 
-从「零件汇总」逐行抄录「零件号」「数量」「料车地址」。零件号按原字抄录，用大写英数字，保留前导零；仔细区分 I/1、O/0。数量用表上印的数量，不要用数出来的地址数替换。把同一行的地址全部抄下来，地址之间用英文半角逗号；不要把料车地址当成行序、位号或数量。照片有换行时，把属于同一格的地址合在一行。同料号如果在原表分成几行，逐行保留。
+从「零件汇总」逐行抄录「零件号」「数量」「料车地址」。料号用大写英数字，保留前导零；仔细区分 I/1、O/0。数量用表上印的数量，不要用数出来的地址数替换。把同一行的地址全部抄下来，地址之间用英文半角逗号；不要把料车地址当成行序、位号或数量。照片有换行时，把属于同一格的地址合在一行。同料号如果在原表分成几行，逐行保留。
+
+料号输出规则：${tailRule}
 
 仅输出一个 text 代码块，不加解释。代码块内第一行固定 SORTQR/1，第二行是 RANGE 起始地址-结束地址，之后每个表格行对应一行：零件号 | 数量 | 料车地址。对完整清单，RANGE 是整单应扫范围（例如 1-48）；仅当表格完整、凭原表数量和地址可确认完整范围时才填写。不要用页码或上表序号推断范围。某格看不清填 ?、范围不能确认填 RANGE ?；表格裁切、不完整、数量和地址个数不一致、地址重号或断号时，不要猜测、补号、删号或替换原值。App 会提示返查。
 
@@ -161,6 +300,8 @@ SORTQR/1
 RANGE 1-4
 00001A | 2 | 1,3
 00001B | 2 | 2,4`;
+  }
+  const PROMPT = ocrPrompt();
 
   function parse(source) {
     if (source.length > MAX_TEXT) return {errors: ['文本太长，请按实际清单拆分。']};
@@ -208,7 +349,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, validQrText, updateQrText, serialTemplate, issueSerial, MAX_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

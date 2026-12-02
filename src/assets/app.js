@@ -50,7 +50,7 @@
   let db;
   function openDb() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open('partflow-local', 2);
+      const req = indexedDB.open('partflow-local', 3);
       req.onupgradeneeded = ({oldVersion}) => {
         if (oldVersion === 0) {
           const store = req.result.createObjectStore('catalog', {keyPath: 'code'});
@@ -59,8 +59,10 @@
           const store = req.transaction.objectStore('catalog');
           const all = store.getAll();
           all.onsuccess = () => {
-            const existing = M.index(all.result);
-            for (const seed of M.vendorSeeds()) if (!existing.has(seed.code)) store.add(seed);
+            // Fill existing preset rows once; only pre-supplier versions need missing rows added.
+            const entries = new Map(all.result.map(e => [e.code, e]));
+            const {writes} = M.presetChanges(entries, oldVersion < 2);
+            for (const entry of writes) store.put(entry);
           };
         }
       };
@@ -83,10 +85,12 @@
       catch (e) { t.abort(); reject(e); }
     });
   }
-  let catalog = new Map(), lookup = new Map(), loaded = false;
+  let catalog = new Map(), lookup = new Map(), loaded = false, promptText = M.ocrPrompt([]);
   const resolvePart = code => M.resolvePart(code, lookup);
   function setCatalog(entries) {
-    lookup = M.index(entries); catalog = new Map(entries.map(e => [e.code, e])); render();
+    lookup = M.index(entries); catalog = new Map(entries.map(e => [e.code, e]));
+    promptText = M.ocrPrompt(entries); $('prompt-text').textContent = promptText;
+    render();
   }
   let page = 'queue';
   let draftTimer, draftUndo;
@@ -109,7 +113,7 @@
   const draft = $('draft');
   const storedDraft = read('partflow-draft', '');
   draft.value = typeof storedDraft === 'string' ? storedDraft : '';
-  $('prompt-text').textContent = M.PROMPT;
+  $('prompt-text').textContent = promptText;
   $('boost').checked = preferences.boost !== false;
   $('auto-serial').checked = preferences.autoSerial !== false;
   const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -153,6 +157,7 @@
     if (target === 'scan' && (!job || !loaded)) return;
     const changed = page !== target;
     if (page === 'scan' && target !== page) scanGeneration++;
+    if (page === 'library' && target !== page) { batchMode = false; selectedCodes.clear(); }
     page = target;
     const isScan = page === 'scan';
     document.body.classList.toggle('scanning', isScan);
@@ -175,20 +180,23 @@
     else $('auto-serial').checked = preferences.autoSerial !== false;
   };
   window.partFlowBack = () => {
-    for (const id of ['confirm-dialog', 'manual-qr-dialog', 'match-dialog', 'edit-dialog']) {
+    for (const id of ['confirm-dialog', 'batch-dialog', 'manual-qr-dialog', 'match-dialog', 'edit-dialog']) {
       const dialog = $(id);
       if (!dialog.open) continue;
-      if ((id === 'edit-dialog' && (editBusy || imageBusy)) || (id === 'match-dialog' && matchBusy)) return true;
+      if ((id === 'edit-dialog' && (editBusy || imageBusy)) || (id === 'match-dialog' && matchBusy) || (id === 'batch-dialog' && catalogBusy)) return true;
       dialog.close('cancel'); return true;
     }
+    if (page === 'library' && batchMode) { toggleBatch(false); return true; }
     if (page !== 'queue') { go('queue'); return true; }
     return false;
   };
   window.partFlowNativeMessage = tell;
   const confirmBox = $('confirm-dialog');
-  function ask(title, message, ok = '确认') {
+  function ask(title, message, ok = '确认', destructive = false) {
     if (confirmBox.open) return Promise.resolve(false);
-    $('confirm-title').textContent = title; $('confirm-message').textContent = message; $('confirm-ok').textContent = ok;
+    $('confirm-title').textContent = title; $('confirm-message').textContent = message;
+    const confirm = $('confirm-ok'); confirm.textContent = ok;
+    confirm.classList.toggle('primary', !destructive); confirm.classList.toggle('danger', destructive);
     confirmBox.returnValue = 'cancel';
     return new Promise(resolve => {
       confirmBox.addEventListener('close', () => resolve(confirmBox.returnValue === 'ok'), {once: true});
@@ -272,8 +280,9 @@
   };
   const jobPanel = $('active-job');
   const hasQr = entry => Boolean(entry?.qrText || entry?.image);
+  const entryTemplate = entry => M.serialTemplate(entry?.qrText, entry?.note);
   function latestQrText(entry) {
-    const template = M.serialTemplate(entry?.qrText);
+    const template = entryTemplate(entry);
     const latest = template && serials.batches[template.key]?.latest;
     return latest ? template.prefix + latest + template.suffix : entry?.qrText;
   }
@@ -373,10 +382,17 @@
   $('queue-resume').onclick = startScan;
   async function startScan() {
     if (!loaded || !job || (!isComplete() && missingItems().size)) return;
-    const needsSerialConsent = !isComplete() && preferences.autoSerial !== false && !read('partflow-serial-authorized', false)
-      && job.items.slice(cursor).some(item => M.serialTemplate(resolvePart(item.code)?.qrText));
-    if (needsSerialConsent) {
-      if (!await ask('确认允许自动编号？', 'App 只修改日期后的六位序号，生成的码不是逐件从实物读到的。请确认现场允许自行编号；若要求记录实物序列号，请扫实物。可在设置关闭自动编号。', '已确认，开始')) return;
+    const upcoming = job.items.slice(cursor).map(item => resolvePart(item.code));
+    const needsSerialConsent = preferences.autoSerial !== false && !read('partflow-serial-authorized', false) && upcoming.some(entryTemplate);
+    const needsTemplateConsent = !read('partflow-template-authorized', false) && upcoming.some(entry => entry?.templateQr);
+    if (needsTemplateConsent) {
+      const extra = needsSerialConsent ? '雾灯、物产会自动更换序号；乔路铭保持原样。' : '';
+      if (!await ask('核对模板码后扫屏？', `本单含模板码：零件号按尾号生成，日期与供应商编码来自模板，不是实物标签。${extra}请确认与现场要求一致，并试扫核对。`, '已核对，开始')) return;
+      if (!save('partflow-template-authorized', true)) return;
+      if (needsSerialConsent && !save('partflow-serial-authorized', true)) return;
+      save('partflow-first-scan', true);
+    } else if (needsSerialConsent) {
+      if (!await ask('确认允许自动编号？', '雾灯使用日期后的六位序号，物产使用五位，乔路铭不编号。生成的码不是从实物读到的；若要求记录实物序列号，请扫实物。可在设置关闭自动编号。', '已确认，开始')) return;
       if (!save('partflow-serial-authorized', true)) return;
       save('partflow-first-scan', true);
     } else if (cursor === 0 && !read('partflow-first-scan', false)) {
@@ -385,16 +401,24 @@
     }
     go('scan');
   }
-  let libraryURLs = [];
-  const catalogScopes = new Set();
+  let libraryURLs = [], batchMode = false, visibleCodes = [];
+  const catalogScopes = new Set(), selectedCodes = new Set();
   const search = $('search');
   const scopeButtons = [...$('catalog-filters').querySelectorAll('button')];
   function discardLibraryURLs() { for (const url of libraryURLs) URL.revokeObjectURL(url); libraryURLs = []; }
   function renderCatalogRow({entry, side}, category) {
-    const b = make('button', 'catalog-row'); b.type = 'button'; b.dataset.code = entry.code;
+    const b = make(batchMode ? 'label' : 'button', 'catalog-row'); b.dataset.code = entry.code;
+    if (batchMode) {
+      const check = make('input', 'batch-check'); check.type = 'checkbox'; check.checked = selectedCodes.has(entry.code);
+      check.addEventListener('change', () => {
+        if (check.checked) selectedCodes.add(entry.code); else selectedCodes.delete(entry.code);
+        renderBatchTools();
+      });
+      b.append(check);
+    } else { b.type = 'button'; b.onclick = () => openEdit(entry); }
     const thumb = make('span', 'catalog-thumb'); thumb.setAttribute('aria-hidden', 'true');
     const ready = hasQr(entry);
-    if (ready) {
+    if (ready && !batchMode) {
       const img = make('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
       img.src = qrSource(entry, url => libraryURLs.push(url), true); thumb.append(img);
     } else thumb.append(icon('image'));
@@ -403,8 +427,8 @@
     const detail = M.vendorDetails(entry.code)?.label;
     if (detail) label.append(make('span', 'tiny', detail));
     if (entry.note && entry.note !== category) label.append(make('span', 'tiny', entry.note));
-    b.append(thumb, label, make('span', `badge ${ready ? 'badge-ok' : 'badge-warn'}`, entry.qrText ? '已配码' : entry.image ? '原图' : '待配码'));
-    b.onclick = () => openEdit(entry);
+    if (!batchMode) b.append(thumb);
+    b.append(label, make('span', `badge ${entry.templateQr ? 'badge-template' : ready ? 'badge-ok' : 'badge-warn'}`, entry.templateQr ? '模板码' : entry.qrText ? '已配码' : entry.image ? '原图' : '待配码'));
     return b;
   }
   function renderCatalogSection(category, groups, count) {
@@ -446,6 +470,7 @@
       if (!sections.has(category)) sections.set(category, []);
       sections.get(category).push(entry);
     }
+    visibleCodes = [];
     let total = 0, ready = 0;
     for (const category of [...M.categories, undefined]) {
       const groups = M.groupCatalog(sections.get(category) || []).filter(({rows}) => rows.some(({entry}) => {
@@ -460,10 +485,12 @@
       };
       groups.sort((a, b) => order(a) - order(b));
       const visible = groups.flatMap(group => group.rows);
+      visibleCodes.push(...visible.map(({entry}) => entry.code));
       total += visible.length; ready += visible.filter(row => hasQr(row.entry)).length;
       list.append(renderCatalogSection(category, groups, visible.length));
     }
     $('catalog-count').textContent = loaded ? `显示 ${total} 条 · ${ready} 条已配码` : '料号库未就绪';
+    renderBatchTools();
     if (total) return;
     const narrowed = Boolean(query || selected.length);
     const empty = make('div', 'card empty catalog-empty');
@@ -484,7 +511,7 @@
   };
   $('add-code').onclick = () => openEdit(undefined, '', catalogScopes.size === 1 ? [...catalogScopes][0] : '');
   function focusCatalog(code) {
-    const row = [...$('catalog').querySelectorAll('[data-code]')].find(b => b.dataset.code === code);
+    const row = [...$('catalog').querySelectorAll('button[data-code]')].find(b => b.dataset.code === code);
     (row || $('catalog-filters').querySelector('[aria-pressed="true"]') || $('add-code')).focus();
   }
   let scanURL;
@@ -494,14 +521,14 @@
     $('scan-content').replaceChildren();
   }
   function assignScanCode(entry) {
-    const template = M.serialTemplate(entry.qrText);
+    const template = entryTemplate(entry);
     const assigned = serials.assigned[cursor];
-    const original = M.serialTemplate(assigned);
+    const original = template && M.serialTemplate(assigned, entry.note);
     // Keep the on-screen code stable across reopening and undo. A new batch can replace an unconfirmed code.
     if (original && (cursor < serials.confirmedThrough || original.key === template?.key)) return {text: assigned, digits: original.digits};
     if (!template || preferences.autoSerial === false) return {};
     const issued = M.issueSerial(template, serials.batches[template.key]);
-    if (!issued) return {error: '该批次的六位序号已用完，不会从零重来。请更新新批次的二维码，或扫码实物。'};
+    if (!issued) return {error: '该批次的序号已用完，不会从零重来。请更新新批次的二维码，或扫码实物。'};
     const updated = {
       ...serials, batches: {...serials.batches, [template.key]: {...serials.batches[template.key], ...issued.sequence}},
       assigned: {...serials.assigned, [cursor]: issued.text}
@@ -543,6 +570,7 @@
       root.append(card); $('scan-announcement').textContent = error; return;
     }
     if (digits) label.append(make('span', 'tiny mono', `自动序号 ${digits}`));
+    if (entry.templateQr) label.append(make('span', 'tiny', '模板码 · 核对批次'));
     const frame = make('div', 'scan-frame'); const img = make('img');
     img.alt = `地址 ${item.slot}、料号 ${entry.code} 的二维码${digits ? `、序号 ${digits}` : ''}`;
     const panel = make('div', 'scan-actions');
@@ -659,6 +687,7 @@
     $('edit-qr-summary').textContent = editQrText === null ? '二维码原文' : '二维码原文 · 待保存';
     $('edit-qr-text').textContent = shownText ?? '';
     $('manual-qr').replaceChildren(icon('edit'), shownText ? '编辑二维码原文' : '手动输入原文');
+    $('edit-template-note').hidden = !editEntry?.templateQr || editQrText !== null;
     $('edit-legacy-note').hidden = !editEntry?.image;
     $('reuse-image').hidden = !editEntry?.image || editQrText !== null;
     editLock();
@@ -787,6 +816,7 @@
     if (qrText !== null && !M.validQrText(qrText)) throw new Error(`料号 ${code} 的二维码文本无效或过长。`);
     const entry = {code, note: note.trim(), aliases, qrText};
     if (qrText === null && legacy?.image) Object.assign(entry, {image: legacy.image, thumb: legacy.thumb});
+    if (qrText && legacy?.templateQr && qrText === legacy.qrText) entry.templateQr = true;
     return entry;
   }
   function orderImpact(nextIndex) {
@@ -795,14 +825,18 @@
       if (before?.code !== after?.code || before?.image !== after?.image) return true;
       if ((before?.qrText ?? null) === (after?.qrText ?? null)) return false;
       // Replacing a label with another box of the same part and vendor does not change list progress.
-      const family = M.serialTemplate(before?.qrText)?.family;
-      return !family || family !== M.serialTemplate(after?.qrText)?.family;
+      const family = entryTemplate(before)?.family;
+      return !family || family !== entryTemplate(after)?.family;
     });
   }
-  async function commitCatalog(entries, change) {
-    const nextIndex = M.index(entries);
-    if (orderImpact(nextIndex)) {
-      if (!await ask('料号映射会影响当前清单', '当前清单已有扫码进度。为避免混用新旧码图，这次修改会重置 App 进度；不会撤销现场系统记录。', '继续并重置')) return false;
+  async function commitCatalog(entries, change, confirmation) {
+    const impact = orderImpact(M.index(entries));
+    const warning = '这次修改会重置当前清单的 App 扫码进度，不会撤销现场系统记录。';
+    if (confirmation) {
+      const {title, message, action, destructive} = confirmation;
+      if (!await ask(title, impact ? `${message}${warning}` : message, action, destructive)) return false;
+    } else if (impact && !await ask('料号映射会影响当前清单', warning, '继续并重置')) return false;
+    if (impact) {
       if (!persistJob(job, 0, freshSerials())) return false;
       cursor = 0;
     }
@@ -815,7 +849,7 @@
     editBusy = true; editLock(); fieldError('');
     try {
       const aliases = $('edit-aliases').value.normalize('NFKC').split(/[,、]/);
-      const entry = makeEntry($('edit-code').value, $('edit-note').value, aliases, editQrText ?? editEntry?.qrText ?? null, editEntry);
+      const entry = makeEntry($('edit-code').value, $('edit-note').value, aliases, editQrText ?? editEntry?.qrText ?? null, editQrText === null ? editEntry : null);
       const oldCode = editEntry?.code;
       const entries = [...catalog.values()];
       const index = entries.findIndex(item => item.code === oldCode);
@@ -832,9 +866,10 @@
     if (!editEntry || editBusy || imageBusy || catalogBusy) return;
     editBusy = true; editLock(); fieldError('');
     try {
-      if (!await ask(`删除 ${editEntry.code}？`, '这会删除本机的料号、别名和二维码。', '删除料号')) return;
       const code = editEntry.code;
-      if (await commitCatalog([...catalog.values()].filter(e => e.code !== code), s => s.delete(code))) {
+      if (await commitCatalog([...catalog.values()].filter(e => e.code !== code), s => s.delete(code), {
+        title: `删除 ${code}？`, message: '这会删除本机的料号、别名和二维码。', action: '删除料号', destructive: true
+      })) {
         editDialog.close(); tell('已删除料号。');
         if (page === 'library') focusCatalog();
         else $('job-heading')?.focus({preventScroll: true});
@@ -842,7 +877,101 @@
     } catch (err) { fieldError(err.message); }
     finally { editBusy = false; editLock(); }
   };
-  $('copy-prompt').onclick = async () => tell(await copy(M.PROMPT) ? '已复制提示词。' : '无法自动复制，可展开后手动选择。');
+  const batchDialog = $('batch-dialog'), batchText = $('batch-text');
+  function renderBatchTools() {
+    const active = page === 'library' && batchMode;
+    $('batch-tools').hidden = !active;
+    $('batch-toggle').textContent = active ? '完成管理' : '批量管理';
+    $('batch-toggle').setAttribute('aria-expanded', String(active));
+    $('batch-toggle').disabled = $('add-code').disabled = !loaded || catalogBusy;
+    $('add-code').hidden = active;
+    const count = selectedCodes.size;
+    const visibleSelected = visibleCodes.filter(code => selectedCodes.has(code)).length;
+    $('batch-count').textContent = `已选 ${count} 条${count > visibleSelected ? `（${count - visibleSelected} 条不在当前结果）` : ''}`;
+    $('batch-select-visible').disabled = catalogBusy || !visibleCodes.length || visibleSelected === visibleCodes.length;
+    $('batch-unselect').disabled = catalogBusy || !count;
+    $('batch-delete').disabled = catalogBusy || !count;
+    $('batch-clear').disabled = catalogBusy || !catalog.size;
+    for (const id of ['batch-restore', 'batch-add', 'batch-add-cancel', 'batch-apply']) $(id).disabled = catalogBusy;
+    batchText.readOnly = catalogBusy;
+    for (const check of $('catalog').querySelectorAll('.batch-check')) check.disabled = catalogBusy;
+  }
+  function toggleBatch(value) {
+    if (!loaded || catalogBusy) return;
+    batchMode = value; selectedCodes.clear(); renderCatalog(); $('batch-toggle').focus();
+  }
+  function checkVisible() {
+    for (const check of $('catalog').querySelectorAll('.batch-check')) check.checked = selectedCodes.has(check.closest('[data-code]').dataset.code);
+    renderBatchTools();
+  }
+  $('batch-toggle').onclick = () => toggleBatch(!batchMode);
+  $('batch-select-visible').onclick = () => { visibleCodes.forEach(code => selectedCodes.add(code)); checkVisible(); $('batch-delete').focus({preventScroll: true}); };
+  $('batch-unselect').onclick = () => { selectedCodes.clear(); checkVisible(); ($('batch-select-visible').disabled ? $('batch-add') : $('batch-select-visible')).focus({preventScroll: true}); };
+  async function bulkDelete(all) {
+    if (!loaded || catalogBusy) return;
+    const codes = all ? new Set(catalog.keys()) : new Set(selectedCodes);
+    if (!codes.size) return;
+    setCatalogBusy(true);
+    try {
+      const remaining = [...catalog.values()].filter(entry => !codes.has(entry.code));
+      const saved = await commitCatalog(remaining, s => { if (all) s.clear(); else for (const code of codes) s.delete(code); }, {
+        title: all ? `清空整个料号库（${codes.size} 条）？` : `删除选中的 ${codes.size} 条料号？`,
+        message: all ? '即使正在筛选，也会删掉整个本机库及其中的别名和二维码。可恢复内置数据，但自定义资料须从备份导入。' : '所选条目的别名和二维码也会一并移除。',
+        action: all ? '清空料号库' : '删除所选', destructive: true
+      });
+      if (saved) { selectedCodes.clear(); tell(`已删除 ${codes.size} 条料号。`); }
+    } catch (err) { await ask('未能删除料号', err.message, '知道了'); }
+    finally { setCatalogBusy(false); (all && catalog.size ? $('batch-clear') : selectedCodes.size ? $('batch-delete') : $('batch-add')).focus({preventScroll: true}); }
+  }
+  $('batch-delete').onclick = () => bulkDelete(false);
+  $('batch-clear').onclick = () => bulkDelete(true);
+  $('batch-restore').onclick = async () => {
+    if (!loaded || catalogBusy) return;
+    setCatalogBusy(true);
+    try {
+      const {writes, added, filled, conflicts} = M.presetChanges(catalog, true);
+      if (!writes.length) { tell(conflicts ? `没有可恢复的内置条目，${conflicts} 条料号或别名有冲突。` : '内置料号已齐全。'); return; }
+      const merged = new Map(catalog); for (const entry of writes) merged.set(entry.code, entry);
+      const summary = `新增 ${added} 条、补码 ${filled} 条${conflicts ? `，跳过 ${conflicts} 条冲突` : ''}`;
+      if (await commitCatalog([...merged.values()], s => { for (const entry of writes) s.put(entry); }, {
+        title: '恢复内置料号和二维码？', message: `${summary}。不会替换已有的二维码、别名或备注。`, action: '恢复内置'
+      })) tell(`已恢复：${summary}。`);
+    } catch (err) { await ask('恢复失败', err.message, '知道了'); }
+    finally { setCatalogBusy(false); $('batch-restore').focus({preventScroll: true}); }
+  };
+  function batchError(text) {
+    $('batch-error').textContent = text; $('batch-error').hidden = !text;
+    batchText.setAttribute('aria-describedby', text ? 'batch-help batch-error' : 'batch-help');
+    if (text) batchText.setAttribute('aria-invalid', 'true'); else batchText.removeAttribute('aria-invalid');
+  }
+  $('batch-add').onclick = () => { if (!catalogBusy) { batchText.value = ''; batchError(''); batchDialog.showModal(); } };
+  $('batch-add-cancel').onclick = () => batchDialog.close();
+  batchDialog.addEventListener('cancel', e => { if (catalogBusy) e.preventDefault(); });
+  batchText.oninput = () => batchError('');
+  $('batch-form').onsubmit = async e => {
+    e.preventDefault(); if (!loaded || catalogBusy || !batchDialog.open) return;
+    batchError(''); setCatalogBusy(true);
+    let done = false;
+    try {
+      const rows = M.batchRows(batchText.value, catalog, lookup);
+      const merged = new Map(catalog), writes = [];
+      let added = 0, updated = 0, skipped = 0;
+      for (const row of rows) {
+        const existing = lookup.get(row.code);
+        if (existing && existing.code !== row.code) throw new Error(`${row.code} 是 ${existing.code} 的别名，请改用主料号。`);
+        if (existing && !row.note && !row.qrText) { skipped++; continue; }
+        if (existing) updated++; else added++;
+        const entry = makeEntry(row.code, row.note || existing?.note || '', existing?.aliases || [], row.qrText || existing?.qrText || null, row.qrText ? null : existing);
+        writes.push(entry); merged.set(entry.code, entry);
+      }
+      const summary = `新增 ${added} 条、更新 ${updated} 条${skipped ? `，跳过 ${skipped} 条已存在的料号` : ''}`;
+      if (!writes.length || await commitCatalog([...merged.values()], s => { for (const entry of writes) s.put(entry); }, {
+        title: '应用这批修改？', message: `${summary}。同名料号仅更新本次填写的备注和二维码，现有别名保留。`, action: '应用修改'
+      })) { done = true; batchDialog.close(); tell(`${summary}。`); }
+    } catch (err) { batchError(err.message); }
+    finally { setCatalogBusy(false); if (done) $('batch-add').focus({preventScroll: true}); else if (batchDialog.open) batchText.focus(); }
+  };
+  $('copy-prompt').onclick = async () => tell(await copy(promptText) ? '已复制提示词。' : '无法自动复制，可展开后手动选择。');
   function dataURL(blob) {
     return new Promise((resolve, reject) => {
       const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob);
@@ -869,11 +998,17 @@
         catch { throw new Error(`料号 ${e.code} 的图片在备份中损坏。`); }
         legacy = await prepareImage(new Blob([bytes]));
       }
-      items.push(makeEntry(e.code, e.note, e.aliases, qrText, legacy));
+      const item = makeEntry(e.code, e.note, e.aliases, qrText, legacy);
+      if (qrText && e.templateQr === true) item.templateQr = true;
+      items.push(item);
     }
     M.index(items); return items;
   }
-  function setCatalogBusy(value) { catalogBusy = value; $('pick-backup').disabled = $('export').disabled = value || !loaded; }
+  function setCatalogBusy(value) {
+    catalogBusy = value;
+    $('pick-backup').disabled = $('export').disabled = value || !loaded;
+    renderBatchTools();
+  }
   $('pick-backup').onclick = () => { if (!catalogBusy && loaded) $('backup-file').click(); };
   $('backup-file').onchange = async () => {
     const file = $('backup-file').files[0]; $('backup-file').value = '';
@@ -896,7 +1031,7 @@
       const items = []; let size = 64;
       for (const entry of catalog.values()) {
         const {code, note, aliases, image} = entry;
-        const item = JSON.stringify({code, note, aliases, qrText: latestQrText(entry) ?? null, ...(image ? {image: await dataURL(image)} : {})});
+        const item = JSON.stringify({code, note, aliases, qrText: latestQrText(entry) ?? null, ...(entry.templateQr ? {templateQr: true} : {}), ...(image ? {image: await dataURL(image)} : {})});
         size += new Blob([item]).size + 1;
         if (size > M.MAX_BACKUP) throw new Error('料号库备份超过 64 MB，可先把部分已存原图识别为文本码后再导出。');
         items.push(item);

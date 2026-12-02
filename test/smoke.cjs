@@ -66,7 +66,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     const filter = scope => byId('catalog-filters').querySelector(`[data-scope="${scope}"]`);
     const search = value => { byId('search').value = value; byId('search').dispatchEvent(new w.Event('input')); };
     nav('library'); await until(() => rows().length === 100);
-    assert.equal(byId('catalog-count').textContent, '显示 100 条 · 1 条已配码');
+    assert.equal(byId('catalog-count').textContent, '显示 100 条 · 99 条已配码');
     assert.ok(!rows().includes('3006BD7'), 'upgrade must not shadow an existing alias');
     filter('物产').click(); filter('乔路铭').click();
     assert.equal(rows().length, 79);
@@ -109,16 +109,11 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     await until(() => byId('notice').textContent.includes('没有可用文本'));
     assert.equal(byId('draft').value, '初始草稿');
     byId('draft').value = 'SORTQR/1\nRANGE 1-4\n6608763005BD7 | 1 | 1\n6608762823E69 | 1 | 2\n6608509493C49 | 1 | 3\n6608763264 | 1 | 4'; byId('validate').click();
-    const waiting = byId('active-job').querySelector('[data-pending-code="2823E69"]');
-    assert.match(waiting.textContent, /乔路铭.*尾号匹配.*6608762823E69.*添加二维码/);
-    for (const code of ['9493C49', '3264']) {
-      const row = byId('active-job').querySelector(`[data-pending-code="${code}"]`);
-      assert.match(row.textContent, /雾灯.*尾号匹配.*添加二维码/);
-    }
-    assert.match(byId('active-job').textContent, /缺码 3 个/);
-    waiting.click();
-    assert.equal(byId('edit-code').value, '2823E69'); assert.equal(byId('edit-aliases').value, '');
-    byId('edit-close').click();
+    assert.match(byId('active-job').textContent, /已配齐/);
+    const sequence = byId('active-job').querySelector('details');
+    sequence.open = true; sequence.dispatchEvent(new w.Event('toggle'));
+    assert.match(sequence.textContent, /2823E69.*尾号匹配.*6608762823E69.*已配码/);
+    assert.match(sequence.textContent, /9493C49.*尾号匹配.*6608509493C49.*已配码/);
     byId('draft').value = 'SORTQR/1\nRANGE 1-1\n6608763005BD7 | 1 | 1'; byId('validate').click();
     clickText(byId('active-job'), '开始扫码'); byId('confirm-dialog').close('ok');
     await until(() => !byId('page-scan').hidden);
@@ -126,12 +121,11 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     assert.equal(w.partFlowBack(), true);
     byId('sample').click(); byId('validate').click();
     assert.equal(byId('draft').value, model.SAMPLE);
-    assert.equal(d.querySelectorAll('.pending-line').length, 8);
-    assert.match(d.querySelector('.pending-line').textContent, /9493G79/);
-    d.querySelector('.pending-line').click(); assert.equal(byId('edit-code').value, '9493G79'); byId('edit-close').click();
+    assert.equal(d.querySelectorAll('.pending-line').length, 0);
+    assert.match(byId('active-job').textContent, /已配齐/);
     byId('draft').value = 'SORTQR/1\nRANGE 1-3\nX | 3 | 1,1,2'; byId('validate').click();
     assert.match(byId('job-errors').textContent, /重复/);
-    assert.equal(d.querySelectorAll('.pending-line').length, 8, 'invalid replacement retains previous job');
+    assert.match(byId('active-job').textContent, /已配齐/, 'invalid replacement retains previous job');
     const ambiguousFog = 'NEWA9494C49';
     byId('draft').value = `SORTQR/1\nRANGE 1-1\n${ambiguousFog} | 1 | 1`; byId('validate').click();
     const unresolved = byId('active-job').querySelector(`[data-pending-code="${ambiguousFog}"]`);
@@ -147,11 +141,12 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     assert.ok(byId('active-job').contains(unresolved), 'cancel does not change the job or save the alias');
     candidate.click(); byId('confirm-dialog').close('ok');
     await until(() => !byId('match-dialog').open);
-    assert.match(byId('active-job').querySelector('[data-pending-code="9494C49"]').textContent, /添加二维码/);
-    assert.match(byId('active-job').textContent, /缺码 1 个/);
-    byId('active-job').querySelector('[data-pending-code="9494C49"]').click();
+    assert.match(byId('active-job').textContent, /已配齐/);
+    nav('library'); search('9494C49'); d.querySelector('[data-code="9494C49"]').click();
     assert.equal(byId('edit-aliases').value, ambiguousFog); byId('edit-close').click();
-    nav('settings'); byId('copy-prompt').click(); assert.equal(clipboard, model.PROMPT);
+    nav('settings'); byId('copy-prompt').click(); assert.equal(clipboard, byId('prompt-text').textContent);
+    assert.match(clipboard, /A9494C49/);
+    assert.doesNotMatch(clipboard, /3006BD7/);
     const db = await new Promise((resolve, reject) => {
       const req = idb.open('partflow-local'); req.onsuccess = () => resolve(req.result); req.onerror = reject;
     });
@@ -358,6 +353,33 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       go('queue'); clickText(get('active-job'), '开始扫码');
       assert.equal(scanText(), newDateQr, 'disabled numbering uses the saved QR without allocating');
       assert.deepEqual(savedJob().serials.assigned, {});
+      current.partFlowBack(); go('library'); get('batch-toggle').click();
+      assert.equal(get('batch-tools').hidden, false);
+      const fog = get('catalog-filters').querySelector('[data-scope="雾灯"]');
+      fog.click(); get('batch-select-visible').click();
+      assert.match(get('batch-count').textContent, /已选 20 条/);
+      fog.click(); get('batch-delete').click(); assert.match(get('confirm-title').textContent, /删除选中的 20/);
+      get('confirm-dialog').close('cancel'); await until(() => !get('batch-delete').disabled);
+      get('batch-delete').click(); get('confirm-dialog').close('ok');
+      await until(() => !doc.querySelector('[data-code="3261"]'));
+      get('batch-add').click(); get('batch-text').value = 'BATCH-NEW | 新料 | batch-label';
+      get('batch-apply').click(); await until(() => get('confirm-dialog').open);
+      get('confirm-dialog').close('ok'); await until(() => doc.querySelector('[data-code="BATCH-NEW"]'));
+      get('batch-clear').click(); assert.match(get('confirm-title').textContent, /清空整个料号库/);
+      get('confirm-dialog').close('ok'); await until(() => doc.querySelectorAll('.catalog-row').length === 0);
+      const emptyDb = await new Promise((resolve, reject) => {
+        const req = idb.open('partflow-local', 3); req.onsuccess = () => resolve(req.result); req.onerror = reject;
+      });
+      await new Promise((resolve, reject) => {
+        const req = emptyDb.transaction('catalog', 'readonly').objectStore('catalog').count();
+        req.onsuccess = () => { assert.equal(req.result, 0); resolve(); }; req.onerror = reject;
+      });
+      emptyDb.close();
+      get('batch-restore').click(); get('confirm-dialog').close('ok');
+      await until(() => get('catalog-count').textContent === '显示 100 条 · 100 条已配码');
+      assert.equal(current.partFlowBack(), true);
+      assert.equal(get('batch-tools').hidden, true);
+      assert.equal(doc.querySelectorAll('.badge-template').length, 82);
     } finally { fresh.window.close(); }
     assert.deepEqual(errors, []);
   } finally { w.close(); await new Promise(resolve => server.close(resolve)); }

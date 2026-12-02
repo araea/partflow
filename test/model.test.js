@@ -18,7 +18,8 @@ test('photo: 48 addresses, 8 codes and 20 exactly specified seed IDs', () => {
   assert.equal(map.has('XXXXXX9493I66'), false);
   assert.equal(map.has('6608509493C49'), false);
   assert.ok(x.items.every(i => map.has(i.code)));
-  assert.ok(seeds.every(e => e.qrText === null));
+  assert.ok(seeds.every(e => M.serialTemplate(e.qrText, e.note)?.width === 6));
+  assert.equal(seeds.filter(e => e.templateQr).length, 4);
   assert.deepEqual(x.items.slice(0, 8).map(i => map.get(i.code).code),
     ['9493G79', '9494G79', '9493G79', '9494G79', '9493G79', '9494G79', '9493K34', '9494K34']);
 });
@@ -34,7 +35,8 @@ test('all 80 supplier tails preserve color rules, leading zeroes and placement',
     const expected = [...ordinary.split(' ').flatMap(prefix => ['BD7', 'E69', 'K48'].map(color => prefix + color)), ...p.split(' ').map(prefix => prefix + 'BD7')];
     assert.deepEqual(entries.filter(e => e.note === note).map(e => e.code), expected);
   }
-  assert.ok(entries.every(e => !e.aliases.length && e.qrText === null));
+  assert.ok(entries.every(e => !e.aliases.length && M.validQrText(e.qrText)));
+  assert.equal(entries.filter(e => e.templateQr).length, 78);
   assert.equal(M.vendorDetails('3005BD7').label, '轮眉前段（非P） · 右前 · 黑');
   assert.equal(M.vendorDetails('2823E69').label, '门下 · 右后 · 红');
   assert.equal(M.vendorDetails('0094BD7').label, '轮眉前段 · 左前 · 黑');
@@ -87,6 +89,78 @@ test('only supported payloads are changed, and the last six-digit number never w
   assert.equal(first.text, 'A#T260101999998#VB#');
   assert.equal(last.text, 'A#T260101999999#VB#');
   assert.equal(M.issueSerial(template, last.sequence), null);
+});
+
+test('Wuchan five-digit serials, static Qiaoluming and supplier mismatches', () => {
+  const exact = M.index(M.seeds());
+  const w = exact.get('2495BD7');
+  assert.equal(w.qrText, 'P6608382495BD7#T2026112602626#V574452#');
+  const t = M.serialTemplate(w.qrText, w.note);
+  assert.equal(t.digits, '02626');
+  const first = M.issueSerial(t);
+  assert.equal(first.text, w.qrText);
+  assert.equal(M.issueSerial(t, first.sequence, () => 1).text, 'P6608382495BD7#T2026112602627#V574452#');
+  assert.equal(M.issueSerial(t, {start: 99999, count: 1}), null);
+  assert.equal(M.serialTemplate(w.qrText.replace('20261126', '20260229')), null);
+  assert.equal(M.serialTemplate(w.qrText, '雾灯'), null);
+  assert.equal(M.serialTemplate(w.qrText, '备注：乔路铭'), null);
+  assert.equal(M.serialTemplate('P6608692826BD7#T261005000001#V280088#'), null);
+  for (const {code, note, qrText, templateQr} of M.seeds()) {
+    const template = M.serialTemplate(qrText, note);
+    if (note === '乔路铭') {
+      assert.equal(template, null);
+      assert.equal(qrText, `P660869${code}#T2026/10/5#V280088#`);
+    }
+    if (note === '物产') assert.match(qrText, new RegExp(`^P660838${code}#T20261126\\d{5}#V574452#$`));
+    if (templateQr) assert.equal(M.resolvePart(qrText.split('#')[0].replace(/^P(?=\d)/, ''), exact)?.code, code);
+  }
+  assert.deepEqual(M.seeds(), M.seeds(), 'generated starts stay stable across restores');
+});
+
+test('preset changes preserve custom rows and only restore missing rows when requested', () => {
+  const rows = new Map([
+    ['2826BD7', {code: '2826BD7', note: '乔路铭', aliases: ['CUSTOM'], qrText: null}],
+    ['2495BD7', {code: '2495BD7', note: '物产', aliases: [], qrText: 'saved'}],
+    ['3264', {code: '3264', note: '雾灯', aliases: [], image: {}}],
+    ['OTHER', {code: 'OTHER', note: '', aliases: ['3261'], qrText: null}]
+  ]);
+  const migration = M.presetChanges(rows, false);
+  assert.equal(migration.writes.length, 1);
+  assert.deepEqual(migration.writes[0].aliases, ['CUSTOM']);
+  assert.match(migration.writes[0].qrText, /#V280088#/);
+  const restore = M.presetChanges(rows, true);
+  assert.equal(restore.added, 96);
+  assert.equal(restore.conflicts, 1);
+  assert.equal(restore.filled, 1);
+});
+
+test('batch labels follow exact aliases, then unique preset tails, and flag errors by row', () => {
+  const entries = new Map(M.seeds().map(e => [e.code, e]));
+  const exact = M.index(entries.values());
+  const newLabel = 'P6608382495BD7#T2026112602631#V574452#';
+  assert.deepEqual(M.batchRows(` ${newLabel} \r\n66087632614#T261012000081#V576075#\nCUSTOM | 备注 | raw#x|y\n0099`, entries, exact), [
+    {code: '2495BD7', note: '', qrText: ` ${newLabel} `},
+    {code: '3264', note: '', qrText: '66087632614#T261012000081#V576075#'},
+    {code: 'CUSTOM', note: '备注', qrText: 'raw#x|y'}, {code: '0099', note: '', qrText: ''}
+  ]);
+  assert.throws(() => M.batchRows('TEST\nP6608382826BD7#T2026112602631#V574452#', entries, exact), /第 2 行.*供应商/);
+  assert.throws(() => M.batchRows(`2495BD7\n${newLabel}`, entries, exact), /第 2 行.*重复/);
+  entries.set('5BD7', {code: '5BD7', note: '', aliases: [], qrText: null});
+  const ambiguous = 'P8888882495BD7#T2026112602631#V574452#';
+  assert.throws(() => M.batchRows(ambiguous, entries, M.index(entries.values())), /唯一/);
+});
+
+test('OCR prompt only shortens active preset tails and preserves custom ambiguities', () => {
+  assert.match(M.PROMPT, /雾灯：.*3261/);
+  assert.match(M.PROMPT, /物产：.*0092BD7/);
+  assert.match(M.PROMPT, /乔路铭：.*2826BD7/);
+  assert.match(M.ocrPrompt([]), /保留表中的完整零件号/);
+  const entries = M.seeds().filter(e => e.code !== '3261');
+  entries.push({code: 'A9494C49', aliases: ['SPECIAL-3264'], note: '', qrText: null});
+  const prompt = M.ocrPrompt(entries);
+  assert.doesNotMatch(prompt, /3261/);
+  assert.match(prompt, /特殊料号.*SPECIAL-3264/);
+  assert.match(prompt, /候选中的任一个结尾.*A9494C49/);
 });
 
 test('fences, CRLF, full width punctuation, leading zero, repeated code and numeric order', () => {

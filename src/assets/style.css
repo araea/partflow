@@ -124,6 +124,20 @@ summary { cursor: pointer; min-height: 48px; padding-block: 11px; font-weight: 6
 .library-hero p, .library-hero .overline { color: inherit; }
 .library-hero p { margin-top: 8px; }
 .library-hero .btn { background: var(--hero-ink); color: var(--hero); }
+.library-actions { gap: 4px; }
+.library-hero #batch-toggle { background: transparent; color: var(--hero-ink); border-color: currentColor; }
+.batch-tools { margin: 0 0 12px; padding: 12px; background: var(--layer); border-radius: 24px; }
+.batch-tools header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.batch-tools .hint { margin-block: 4px 8px; }
+.batch-actions { gap: 4px; }
+.batch-actions + .batch-actions { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.badge-template { background: var(--warm); color: var(--warm-ink); }
+.batch-check { width: 22px; height: 22px; margin: 0 4px; flex: 0 0 auto; accent-color: var(--primary); }
+label.catalog-row { cursor: pointer; }
+.catalog-row:has(.batch-check:checked) { background: var(--tonal); color: var(--on-tonal); border-color: var(--line); }
+.catalog-row:has(.batch-check:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.catalog-row .batch-check:focus-visible { outline-offset: 0; }
+#batch-text { margin-top: 8px; }
 .library-tools { display: grid; gap: 7px; margin-block: 16px; }
 .search-field { position: relative; }
 .search-field .search-symbol { position: absolute; inset: 15px auto auto 15px; color: var(--muted); pointer-events: none; }
