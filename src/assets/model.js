@@ -3,7 +3,12 @@
   const HEADER = 'SORTQR/1';
   const MAX_TEXT = 60000;
   const MAX_ITEMS = 3000;
-  const MAX_IMAGE = 8 * 1024 * 1024;
+  const MAX_IMAGE = 8 * 1024 * 1024; // Legacy backup photos only.
+  const MAX_QR_BYTES = 2330;
+  function validQrText(text) {
+    return typeof text === 'string' && text.length > 0 && text.length <= MAX_QR_BYTES
+      && !/[\uD800-\uDFFF]/u.test(text) && new TextEncoder().encode(text).length <= MAX_QR_BYTES;
+  }
   const MAX_BACKUP = 64 * 1024 * 1024;
   const codePattern = /^[A-Z0-9][A-Z0-9._/-]{0,63}$/;
   const codeOf = (s) => s.normalize('NFKC').trim().toUpperCase();
@@ -22,7 +27,22 @@ RANGE 1-48
     const full = line.split(' | ')[0];
     return [full.slice(6), full];
   }));
-  const seeds = () => SEED_CODES.map(code => ({code, note: '雾灯', aliases: knownAliases.has(code) ? [knownAliases.get(code)] : [], image: null}));
+  const seeds = () => SEED_CODES.map(code => ({code, note: '雾灯', aliases: knownAliases.has(code) ? [knownAliases.get(code)] : [], qrText: null}));
+  function groupCatalog(entries) {
+    const groups = new Map();
+    for (const entry of entries) {
+      // Pair only matching primary codes in the fog-lamp number family, never aliases.
+      const match = /^(.*949)([34])([A-Z0-9]{3})$/.exec(entry.code);
+      const key = match ? `${match[1]}*${match[3]}` : entry.code;
+      if (!groups.has(key)) groups.set(key, {family: match?.[3], rows: []});
+      groups.get(key).rows.push({entry, side: match ? (match[2] === '4' ? '左' : '右') : null});
+    }
+    return [...groups.keys()].sort().map(key => {
+      const group = groups.get(key);
+      if (group.rows[0].side === '右' && group.rows.length === 2) group.rows.reverse();
+      return group;
+    });
+  }
   function index(entries) {
     const map = new Map();
     for (const entry of entries) {
@@ -101,7 +121,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, index, suffixCandidates, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, groupCatalog, index, suffixCandidates, validQrText, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

@@ -16,7 +16,13 @@ async function until(fn) {
   throw new Error('Timed out waiting for UI state');
 }
 
-test('initial catalog, sample, correction, alias editing and scan progress', async () => {
+function mockDialog(w) {
+  const dialog = w.HTMLDialogElement.prototype;
+  dialog.showModal ||= function () { this.setAttribute('open', ''); };
+  dialog.close ||= function (v) { if (v !== undefined) this.returnValue = v; this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
+}
+
+test('catalog pairing, alias editing, safe QR conversion and scan progress', async () => {
   const files = {'/index.html': 'text/html', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
   const server = createServer(async (req, res) => {
     if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
@@ -33,9 +39,7 @@ test('initial catalog, sample, correction, alias editing and scan progress', asy
     beforeParse(w) {
       Object.assign(w, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
       w.PartFlowAndroid = {copy: text => { clipboard = text; }, paste: () => clipboard, setDark() {}, scanMode() {}};
-      const dialog = w.HTMLDialogElement.prototype;
-      dialog.showModal ||= function () { this.setAttribute('open', ''); };
-      dialog.close ||= function (v) { if (v !== undefined) this.returnValue = v; this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
+      mockDialog(w);
       w.URL.createObjectURL = () => 'blob:test-fixture'; w.URL.revokeObjectURL = () => {};
     }
   });
@@ -48,8 +52,9 @@ test('initial catalog, sample, correction, alias editing and scan progress', asy
     await until(() => typeof w.partFlowBack === 'function' && w.SortQR);
     nav('library'); await until(() => d.querySelectorAll('.catalog-row').length === 20);
     byId('search').value = '6608509494I66'; byId('search').dispatchEvent(new w.Event('input'));
-    assert.equal(d.querySelectorAll('.catalog-row').length, 1);
-    d.querySelector('.catalog-row').click(); assert.equal(byId('edit-code').value, '9494I66');
+    assert.deepEqual([...d.querySelectorAll('.catalog-pair .catalog-row')].map(b => [b.dataset.code, b.querySelector('.catalog-side').textContent]),
+      [['9494I66', '左'], ['9493I66', '右']]);
+    d.querySelector('[data-code="9494I66"]').click(); assert.equal(byId('edit-code').value, '9494I66');
     byId('edit-aliases').value += ', 9493I66'; byId('save-code').click();
     await until(() => byId('edit-error').textContent.includes('已用于'));
     byId('edit-close').click();
@@ -75,8 +80,8 @@ test('initial catalog, sample, correction, alias editing and scan progress', asy
     assert.ok(byId('active-job').contains(unresolved), 'cancel does not change the job or save the alias');
     candidate.click(); byId('confirm-dialog').close('ok');
     await until(() => !byId('match-dialog').open);
-    assert.match(byId('active-job').querySelector('[data-pending-code="9494C49"]').textContent, /添加图片/);
-    assert.match(byId('active-job').textContent, /缺图 1 个/);
+    assert.match(byId('active-job').querySelector('[data-pending-code="9494C49"]').textContent, /添加二维码/);
+    assert.match(byId('active-job').textContent, /缺码 1 个/);
     byId('active-job').querySelector('[data-pending-code="9494C49"]').click();
     assert.equal(byId('edit-aliases').value, 'NEW9494C49'); byId('edit-close').click();
     nav('settings'); byId('copy-prompt').click(); assert.equal(clipboard, model.PROMPT);
@@ -91,26 +96,85 @@ test('initial catalog, sample, correction, alias editing and scan progress', asy
       t.oncomplete = resolve; t.onerror = reject;
     });
     db.close();
-    // The first window uses its cached catalog; reload into a new DOM sharing the same IndexedDB.
+    // Open the same IndexedDB with a fixture stored in the old app's photo-only format.
+    let qrResult = null, exportText = '';
+    const example = '10000000000#T260101000001#V000001#';
     const fresh = await JSDOM.fromURL(`http://127.0.0.1:${server.address().port}/index.html`, {
       resources: 'usable', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
       beforeParse(v) {
         Object.assign(v, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
-        v.PartFlowAndroid = {setDark() {}, scanMode() {}};
+        mockDialog(v);
+        v.TextEncoder = TextEncoder;
+        v.FileReader = class {
+          readAsDataURL(blob) {
+            blob.arrayBuffer().then(bytes => {
+              this.result = `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`;
+              this.onload();
+            }, error => { this.error = error; this.onerror(); });
+          }
+        };
+        v.PartFlowAndroid = {
+          setDark() {}, scanMode() {},
+          pickQrImage() { v.partFlowQrResult(null, null); },
+          recognizeSavedQr(base64) {
+            assert.equal(Buffer.from(base64, 'base64').toString(), 'fixture');
+            v.partFlowQrResult(qrResult, qrResult ? null : '没有识别到二维码');
+          },
+          backupBegin() { exportText = ''; return true; },
+          backupAppend(part) { exportText += part; return true; },
+          backupFinish() { return true; }
+        };
         v.URL.createObjectURL = () => 'blob:test-fixture'; v.URL.revokeObjectURL = () => {};
         v.localStorage.setItem('partflow-first-scan', 'true');
       }
     });
     try {
-      const get = id => fresh.window.document.getElementById(id);
-      await until(() => typeof fresh.window.partFlowBack === 'function');
+      const current = fresh.window, doc = current.document;
+      const get = id => doc.getElementById(id);
+      const go = page => doc.querySelector(`[data-page="${page}"]`).click();
+      const openLegacy = () => doc.querySelector('[data-code="DEMO"]').click();
+      await until(() => typeof current.partFlowBack === 'function');
+      go('library'); await until(() => doc.querySelector('[data-code="DEMO"]'));
+      openLegacy();
+      assert.equal(get('edit-preview').querySelector('img').src, 'blob:test-fixture');
+      get('pick-image').click(); // Cancelled system picker.
+      assert.equal(get('edit-preview').querySelector('img').src, 'blob:test-fixture');
+      get('reuse-image').click(); // Decode fails.
+      await until(() => !get('save-code').disabled);
+      assert.match(get('edit-error').textContent, /没有识别/);
+      assert.equal(get('edit-preview').querySelector('img').src, 'blob:test-fixture');
+      qrResult = example;
+      get('reuse-image').click();
+      await until(() => get('edit-qr-text').textContent === example);
+      assert.equal(get('save-code').disabled, true);
+      get('edit-preview').querySelector('img').dispatchEvent(new current.Event('error'));
+      assert.equal(get('save-code').disabled, true, 'an unrenderable preview must not replace a legacy image');
+      get('edit-close').click(); // Previewing a new QR does not alter the legacy record.
+      openLegacy();
+      assert.equal(get('edit-preview').querySelector('img').src, 'blob:test-fixture');
+      get('edit-close').click();
+      go('settings'); get('export').click();
+      await until(() => exportText.endsWith(']}'));
+      assert.match(JSON.parse(exportText).catalog.find(i => i.code === 'DEMO').image, /^data:image\/png;base64,/);
+      go('library'); openLegacy(); get('reuse-image').click();
+      await until(() => get('edit-qr-text').textContent === example);
+      get('edit-preview').querySelector('img').dispatchEvent(new current.Event('load'));
+      get('save-code').click(); await until(() => !get('edit-dialog').open);
+      go('settings'); get('export').click(); await until(() => exportText.endsWith(']}'));
+      const backup = JSON.parse(exportText);
+      assert.equal(backup.format, 'partflow.catalog/2');
+      assert.deepEqual(backup.catalog.find(i => i.code === 'DEMO'), {code: 'DEMO', note: '', aliases: ['DEMO-FULL'], qrText: example});
+      assert.equal(exportText.includes('base64'), false);
+      go('queue');
       get('draft').value = 'SORTQR/1\nRANGE 1-2\nDEMO-FULL | 2 | 2,1'; get('validate').click();
       await until(() => get('active-job').textContent.includes('已配齐'));
       clickText(get('active-job'), '开始扫码');
       assert.equal(get('page-scan').hidden, false);
       assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '1');
       assert.equal(get('advance').disabled, true);
-      get('scan-content').querySelector('img').dispatchEvent(new fresh.window.Event('load'));
+      const qr = get('scan-content').querySelector('img');
+      assert.equal(new URL(qr.src).searchParams.get('text'), example);
+      qr.dispatchEvent(new fresh.window.Event('load'));
       get('advance').click();
       assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '2');
       assert.equal(JSON.parse(fresh.window.localStorage.getItem('partflow-job')).cursor, 1);

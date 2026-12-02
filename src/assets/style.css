@@ -122,10 +122,15 @@ summary { cursor: pointer; min-height: 48px; padding-block: 11px; font-weight: 6
 .search-field input { padding-inline-start: 40px !important; }
 .catalog { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .catalog-row { border-radius: 10px; min-height: 70px; padding: 8px 10px; }
+.catalog-pair { display: grid; gap: 3px; margin: 3px 0; padding: 4px; border: 1px solid var(--border); border-radius: 15px; background: var(--layer); }
+.catalog-pair-title { margin: 3px 7px; color: var(--muted); font-size: .8rem; }
 .catalog-thumb { width: 48px; height: 48px; border-radius: 12px; background: var(--layer-2); color: var(--muted); display: grid; place-items: center; flex: 0 0 auto; overflow: hidden; }
 .catalog-thumb img { width: 100%; height: 100%; padding: 3px; object-fit: contain; background: #fff; }
 .catalog-text { flex: 1; min-width: 0; }
 .catalog-text span { display: block; }
+.catalog-text .catalog-side { display: inline-block; margin-inline-start: 6px; padding: 1px 6px; border-radius: 6px; font-size: .72rem; font-weight: 700; }
+.side-left { background: var(--tonal); color: var(--on-tonal); }
+.side-right { background: var(--warm); color: var(--warm-ink); }
 .empty { text-align: center; padding-block: 26px; }
 .empty p { margin: 6px 0 12px; color: var(--muted); }
 .info-card, .callout { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; margin-bottom: 10px; align-items: start; }
@@ -178,6 +183,8 @@ dialog::backdrop { background: #11140eb5; }
 .alias-field { display: block; margin-top: 8px; }
 .image-preview { display: grid; place-content: center; place-items: center; gap: 4px; min-height: 108px; padding: 8px; margin: 10px 0 6px; background: var(--layer); color: var(--muted); border-radius: 16px; font-size: .87rem; text-align: center; }
 .image-preview img { display: block; width: 118px; height: 118px; max-width: 100%; object-fit: contain; background: #fff; border-radius: 5px; padding: 4px; }
+.qr-text { max-height: 8rem; overflow: auto; margin: 6px 0 10px; padding: 8px; background: var(--layer); border-radius: 8px; }
+#edit-qr-status:empty { margin: 0; }
 .sheet-actions, .confirm-actions { margin-top: 12px; justify-content: flex-end; flex-wrap: wrap; }
 .match-source { padding: 10px 12px; border-radius: 14px; background: var(--layer); }
 .match-hint { margin-block: 8px 12px; }

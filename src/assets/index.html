@@ -62,17 +62,17 @@
         <div id="job-errors" class="card error-panel" tabindex="-1" hidden></div>
       </section>
       <section id="page-library" class="page" aria-labelledby="library-title" hidden>
-        <div class="subhero"><div class="step-tag"><span>02</span> 本机资料</div><div class="subhero-row"><div><h1 id="library-title" tabindex="-1">料号库</h1><p>每个料号对应一张原始码图。</p></div><button class="btn primary" id="add-code" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新增料号</button></div></div>
+        <div class="subhero"><div class="step-tag"><span>02</span> 本机资料</div><div class="subhero-row"><div><h1 id="library-title" tabindex="-1">料号库</h1><p>从照片离线识别二维码，保存后不依赖原照。</p></div><button class="btn primary" id="add-code" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新增料号</button></div></div>
         <div class="library-tools"><div class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><label class="sr-only" for="search">搜索料号或备注</label><input type="search" id="search" placeholder="搜索料号或备注" spellcheck="false" autocomplete="off"></div><span id="catalog-count" class="badge"></span></div>
         <div id="catalog" class="catalog"></div>
       </section>
       <section id="page-settings" class="page" aria-labelledby="settings-title" hidden>
         <div class="subhero"><div class="step-tag"><span>03</span> 使用与备份</div><h1 id="settings-title" tabindex="-1">设置</h1><p>提示词、备份与扫码偏好。</p></div>
         <section class="card info-card"><div class="info-icon tone-coral"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></div><div><h2>AI 转录提示词</h2><p>把提示词和「零件汇总」照片一起发给 AI，得到可直接粘贴的清单。</p><button id="copy-prompt" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制提示词</button><details><summary>查看提示词</summary><pre id="prompt-text"></pre></details></div></section>
-        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></div><div><h2>料号库备份</h2><p>包含料号、备注和原始二维码图片，不含本次清单和扫码进度。卸载前请导出。</p><div class="row wrap"><button id="export" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>导出备份</button><button id="pick-backup" class="btn outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>导入备份</button></div><input id="backup-file" type="file" accept=".json,application/json" hidden></div></section>
+        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></div><div><h2>料号库备份</h2><p>包含料号、别名、备注和二维码（未转换的旧原图也会保留）。不含清单和扫码进度，卸载前请导出。</p><div class="row wrap"><button id="export" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>导出备份</button><button id="pick-backup" class="btn outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>导入备份</button></div><input id="backup-file" type="file" accept=".json,application/json" hidden></div></section>
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>扫码显示</h2><p>扫码页保持屏幕常亮。扫码枪成功录入后，再确认当前件。</p><label class="toggle-row" for="boost"><span>扫码时提高屏幕亮度</span><input type="checkbox" id="boost" role="switch"></label></div></section>
-        <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用料号图片替代。</p></aside>
-        <p class="version">顺码 1.1.0 <span>／</span> 料号、图片和清单仅存本机</p>
+        <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用固定二维码替代。</p></aside>
+        <p class="version">顺码 1.2.0 <span>／</span> 料号、二维码和清单仅存本机</p>
       </section>
       <section id="page-scan" class="page scan-page" aria-labelledby="scan-title" hidden>
         <header class="scan-bar"><button type="button" class="btn tonal" id="exit-scan"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>清单</button><h1 id="scan-title" tabindex="-1">扫码模式</h1><button type="button" class="btn text" id="undo">回退</button></header>
@@ -92,9 +92,13 @@
       <div class="sheet-grip" aria-hidden="true"></div><header class="sheet-header"><div><div class="overline">物料二维码</div><h2 id="edit-title">新增料号</h2></div><button class="btn icon-btn tonal" type="button" id="edit-close" aria-label="关闭编辑"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div class="form-grid"><label>料号 <span aria-hidden="true">*</span><input type="text" id="edit-code" required maxlength="64" spellcheck="false" autocapitalize="characters" autocomplete="off" placeholder="例如 6608509493G79"></label><label>备注（可选）<input type="text" id="edit-note" maxlength="100" autocomplete="off" placeholder="例如 右侧雾灯饰罩"></label></div>
       <label class="alias-field">清单别名（可选）<input type="text" id="edit-aliases" maxlength="519" spellcheck="false" autocapitalize="characters" autocomplete="off" aria-describedby="alias-help" placeholder="例如 6608509493G79"></label><p class="hint" id="alias-help">如果清单写的是不同的完整料号，在这里建立对应。多个别名用逗号隔开。</p>
-      <div class="image-preview" id="edit-preview"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span>还没有二维码图片</span></div>
-      <button class="btn outline full" id="pick-image" type="button"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>选择图片</button><input type="file" id="image-file" accept="image/png,image/jpeg,image/webp" hidden>
-      <p class="hint">支持 PNG、JPG、WebP，单张最多 8 MB。建议用只含一个码、四周留白的清晰原图。</p>
+      <div class="image-preview" id="edit-preview"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg><span>还没有二维码</span></div>
+      <details id="edit-qr-content" open hidden><summary>二维码原文 · 请核对后保存</summary><pre id="edit-qr-text" class="qr-text"></pre></details>
+      <button class="btn outline full" id="pick-image" type="button"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>选择二维码照片</button>
+      <button class="btn text full" id="reuse-image" type="button" hidden>识别已存原图</button>
+      <p class="hint" id="edit-legacy-note" hidden>旧原图可继续扫码。核对新码并保存后才会替换原图，取消或识别失败不会替换。</p>
+      <p class="hint">建议用只含一个码、四周留白的清晰照片。新码只保存识别出的原文。</p>
+      <p class="hint" id="edit-qr-status" role="status"></p>
       <p class="form-error" id="edit-error" role="alert" hidden></p>
       <div class="row sheet-actions"><button class="btn danger" id="delete-code" type="button" hidden>删除料号</button><button class="btn primary" id="save-code" type="submit">保存料号<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button></div>
     </form>

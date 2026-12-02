@@ -200,18 +200,24 @@
     if (same && cursor > 0) tell('扫码顺序与当前清单相同，已保留进度。新的一单请先重置扫码进度。');
   };
   const jobPanel = $('active-job');
+  const hasQr = entry => Boolean(entry?.qrText || entry?.image);
+  function qrSource(entry, remember, thumbnail = false) {
+    if (entry.qrText) return `/qr.svg?text=${encodeURIComponent(entry.qrText)}`;
+    const url = URL.createObjectURL((thumbnail && entry.thumb) || entry.image);
+    remember(url); return url;
+  }
   function missingItems() {
     const list = new Map();
     if (loaded && job) for (const item of job.items) {
       const entry = lookup.get(item.code);
-      if (!entry?.image) list.set(entry?.code || item.code, {source: item.code, entry});
+      if (!hasQr(entry)) list.set(entry?.code || item.code, {source: item.code, entry});
     }
     return list;
   }
   function jobStatus(code) {
     if (!loaded) return '读取中';
     const entry = lookup.get(code);
-    return !entry ? '未关联' : entry.image ? '已配图' : '待配图';
+    return !entry ? '未关联' : hasQr(entry) ? '已配码' : '待配码';
   }
   function renderJob() {
     jobPanel.replaceChildren(); jobPanel.hidden = !job;
@@ -222,8 +228,8 @@
     const head = make('div', 'job-head');
     const title = make('h2', '', '当前清单'); title.id = 'job-heading'; title.tabIndex = -1;
     const unresolved = [...pending.values()].filter(x => !x.entry).length;
-    const missingImages = pending.size - unresolved;
-    const problem = [unresolved && `未关联 ${unresolved} 个`, missingImages && `缺图 ${missingImages} 个`].filter(Boolean).join(' · ');
+    const missingQr = pending.size - unresolved;
+    const problem = [unresolved && `未关联 ${unresolved} 个`, missingQr && `缺码 ${missingQr} 个`].filter(Boolean).join(' · ');
     const badge = make('span', `badge ${loaded && pending.size === 0 ? 'badge-ok' : 'badge-warn'}`, !loaded ? '料号库未就绪' : pending.size ? problem : cursor === total ? '已确认完毕' : '已配齐');
     head.append(title, badge); card.append(head);
     const metrics = make('div', 'metrics');
@@ -231,7 +237,7 @@
       const m = make('div', 'metric'); m.append(make('strong', '', value), make('small', '', label)); metrics.append(m);
     }
     card.append(metrics);
-    card.append(make('p', 'job-note', !loaded ? '清单已校验，料号库读取完成后才能开始。' : unresolved ? '先关联或新增未识别的料号，再补齐二维码图片。' : pending.size ? '先给以下料号补图。缺图时不会开始扫码。' : '先核对原单并确认二维码可复用。扫码枪录入成功后，再确认当前件。'));
+    card.append(make('p', 'job-note', !loaded ? '清单已校验，料号库读取完成后才能开始。' : unresolved ? '先关联或新增未识别的料号，再补齐二维码。' : pending.size ? '先给以下料号添加二维码。缺码时不会开始扫码。' : '先核对原单并确认二维码可复用。扫码枪录入成功后，再确认当前件。'));
     if (pending.size) {
       const group = make('div', 'pending-list');
       for (const [key, {source, entry}] of pending) {
@@ -240,7 +246,7 @@
         const details = make('div'); details.append(make('strong', 'mono', key));
         if (source !== key) details.append(make('div', 'tiny mono', source));
         if (candidates.length) details.append(make('div', 'tiny', `找到 ${candidates.length} 个候选短号`));
-        const action = entry ? '添加图片' : candidates.length ? '查看尾号建议' : '新增料号';
+        const action = entry ? '添加二维码' : candidates.length ? '查看尾号建议' : '新增料号';
         b.append(details, make('span', 'btn-label', action));
         b.onclick = () => candidates.length ? openMatch(source) : openEdit(entry, key);
         group.append(b);
@@ -289,10 +295,11 @@
     const list = $('catalog'); list.replaceChildren(); discardLibraryURLs();
     $('add-code').disabled = !loaded;
     const entries = Array.from(catalog.values());
-    const ready = entries.filter(e => e.image).length;
-    $('catalog-count').textContent = loaded ? `${ready}/${entries.length} 已配图` : '未就绪';
+    const ready = entries.filter(hasQr).length;
+    $('catalog-count').textContent = loaded ? `${ready}/${entries.length} 已配码` : '未就绪';
     const query = $('search').value.normalize('NFKC').trim().toUpperCase();
-    const found = entries.filter(e => [e.code, e.note.toUpperCase(), ...e.aliases].some(k => k.includes(query)));
+    const found = M.groupCatalog(entries).filter(({rows}) => rows.some(({entry: e}) =>
+      [e.code, e.note.toUpperCase(), ...e.aliases].some(k => k.includes(query))));
     if (!found.length) {
       const empty = make('div', 'card empty');
       empty.append(make('h2', '', !loaded ? '料号库尚未就绪' : query ? '没有匹配的料号' : '料号库还是空的'),
@@ -301,17 +308,23 @@
       list.append(empty); return;
     }
     const fragment = document.createDocumentFragment();
-    for (const entry of found) {
-      const b = make('button', 'catalog-row'); b.type = 'button';
-      const thumb = make('span', 'catalog-thumb'); thumb.setAttribute('aria-hidden', 'true');
-      if (entry.image) {
-        const img = make('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
-        const url = URL.createObjectURL(entry.thumb || entry.image); libraryURLs.push(url); img.src = url; thumb.append(img);
-      } else thumb.append(icon('image'));
-      const label = make('span', 'catalog-text'); label.append(make('strong', 'mono', entry.code));
-      if (entry.note) label.append(make('span', 'tiny', entry.note));
-      b.append(thumb, label, make('span', `badge ${entry.image ? 'badge-ok' : 'badge-warn'}`, entry.image ? '已配图' : '待上传'));
-      b.onclick = () => openEdit(entry); fragment.append(b);
+    for (const {family, rows} of found) {
+      const group = rows.length === 2 ? make('section', 'catalog-pair') : fragment;
+      if (group !== fragment) group.append(make('h2', 'catalog-pair-title', `${family} · 左右配对`));
+      for (const {entry, side} of rows) {
+        const b = make('button', 'catalog-row'); b.type = 'button'; b.dataset.code = entry.code;
+        const thumb = make('span', 'catalog-thumb'); thumb.setAttribute('aria-hidden', 'true');
+        if (hasQr(entry)) {
+          const img = make('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+          img.src = qrSource(entry, url => libraryURLs.push(url), true); thumb.append(img);
+        } else thumb.append(icon('image'));
+        const label = make('span', 'catalog-text'); label.append(make('strong', 'mono', entry.code));
+        if (side) label.append(make('span', `catalog-side ${side === '左' ? 'side-left' : 'side-right'}`, side));
+        if (entry.note) label.append(make('span', 'tiny', entry.note));
+        b.append(thumb, label, make('span', `badge ${hasQr(entry) ? 'badge-ok' : 'badge-warn'}`, entry.qrText ? '已配码' : entry.image ? '原图' : '待配码'));
+        b.onclick = () => openEdit(entry); group.append(b);
+      }
+      if (group !== fragment) fragment.append(group);
     }
     list.append(fragment);
   }
@@ -345,11 +358,11 @@
     top.append(slot, label); root.append(top);
     const progress = make('progress', 'scan-progress'); progress.max = total; progress.value = cursor; progress.setAttribute('aria-label', `已手动确认 ${cursor} / ${total} 件`);
     root.append(progress);
-    if (!entry?.image) {
-      const error = make('div', 'card scan-missing'); error.append(make('h2', '', '当前料号缺图'), make('p', 'hint', '返回清单补齐后，再继续扫码。')); root.append(error); return;
+    if (!hasQr(entry)) {
+      const error = make('div', 'card scan-missing'); error.append(make('h2', '', '当前料号缺码'), make('p', 'hint', '返回清单补齐后，再继续扫码。')); root.append(error); return;
     }
     const frame = make('div', 'scan-frame'); const img = make('img');
-    img.alt = `地址 ${item.slot}、料号 ${entry.code} 的原始二维码图片`;
+    img.alt = `地址 ${item.slot}、料号 ${entry.code} 的二维码`;
     const panel = make('div', 'scan-actions');
     const advance = button(cursor === total - 1 ? '已扫，完成清单' : '已扫，下一件', 'primary full', event => {
       const now = performance.now();
@@ -367,10 +380,10 @@
     }, {once: true});
     img.addEventListener('error', () => {
       if (gen !== scanGeneration) return;
-      frame.replaceChildren(make('p', 'scan-missing', '图片无法显示。请退出扫码，去料号库替换原图。'));
-      $('scan-announcement').textContent = '图片无法显示，不能确认当前件。';
+      frame.replaceChildren(make('p', 'scan-missing', '二维码无法显示。请退出扫码，去料号库重新识别。'));
+      $('scan-announcement').textContent = '二维码无法显示，不能确认当前件。';
     }, {once: true});
-    scanURL = URL.createObjectURL(entry.image); img.src = scanURL; frame.append(img); root.append(frame, panel);
+    img.src = qrSource(entry, url => { scanURL = url; }); frame.append(img); root.append(frame, panel);
     $('scan-announcement').textContent = `第 ${cursor + 1} 件，地址 ${item.slot}，料号 ${entry.code}。`;
   }
   $('undo').onclick = async () => {
@@ -397,7 +410,7 @@
       const b = make('button', 'pending-line'); b.type = 'button'; b.dataset.matchCode = candidate.code;
       const detail = make('div'); detail.append(make('strong', 'mono', candidate.code));
       if (candidate.note) detail.append(make('div', 'tiny', candidate.note));
-      b.append(detail, make('span', `badge ${candidate.image ? 'badge-ok' : 'badge-warn'}`, candidate.image ? '已配图' : '待上传'));
+      b.append(detail, make('span', `badge ${hasQr(candidate) ? 'badge-ok' : 'badge-warn'}`, hasQr(candidate) ? '已配码' : '待配码'));
       b.addEventListener('click', () => confirmMatch(source, candidate.code, b)); list.append(b);
     }
     matchError(''); matchLock(false); matchDialog.showModal();
@@ -410,12 +423,12 @@
       const entry = catalog.get(target);
       if (!entry || !M.suffixCandidates(source, catalog, lookup).includes(entry)) throw new Error('可匹配料号已变化，请关闭后重新查看建议。');
       if (!await ask('确认关联这两个料号？', `${source} → ${target}。以后清单上的这个完整料号会使用该短号的二维码。请确认两者对应的是同一物料。`, '确认关联')) return;
-      const next = makeEntry(entry.code, entry.note, [...entry.aliases, source], entry.image, entry.thumb);
+      const next = makeEntry(entry.code, entry.note, [...entry.aliases, source], entry.qrText ?? null, entry);
       const entries = [...catalog.values()].map(e => e.code === target ? next : e);
       saved = await commitCatalog(entries, s => s.put(next));
       if (saved) {
         matchDialog.close();
-        tell(entry.image ? `已关联到 ${target}，使用该料号的二维码。` : `已关联到 ${target}，还需添加二维码图片。`);
+        tell(hasQr(entry) ? `已关联到 ${target}，使用该料号的二维码。` : `已关联到 ${target}，还需添加二维码。`);
         const pending = [...jobPanel.querySelectorAll('[data-pending-code]')].find(b => b.dataset.pendingCode === target);
         (pending || $('job-heading'))?.focus();
       }
@@ -429,34 +442,68 @@
     matchDialog.close(); openEdit(lookup.get(matchSource), matchSource);
   };
   const editDialog = $('edit-dialog');
-  let editEntry, editImage, editThumb, editURL, editBusy = false, imageBusy = false, catalogBusy = false;
+  let editEntry, editQrText, editURL, editBusy = false, imageBusy = false, catalogBusy = false, previewReady = true;
   function releaseEdit() { if (editURL) URL.revokeObjectURL(editURL); editURL = null; }
   function previewEdit() {
     releaseEdit(); const preview = $('edit-preview'); preview.replaceChildren();
-    if (editImage) {
-      const image = make('img'); image.alt = '拟保存的二维码图片预览';
-      editURL = URL.createObjectURL(editThumb || editImage); image.src = editURL; preview.append(image);
-    } else preview.append(icon('image'), make('span', '', '还没有二维码图片'));
-    const chooser = $('pick-image'); chooser.replaceChildren(icon('image'), editImage ? '更换图片' : '选择图片');
+    previewReady = editQrText === (editEntry?.qrText ?? null);
+    const shown = editQrText ? {qrText: editQrText} : editEntry;
+    if (hasQr(shown)) {
+      const image = make('img'); image.alt = editQrText ? '重新生成的二维码' : '已保存的原图';
+      if (!previewReady) {
+        image.onload = () => { if (editDialog.open && image.isConnected) { previewReady = true; editLock(); } };
+        image.onerror = () => {
+          if (editDialog.open && image.isConnected) fieldError('新二维码无法显示，请重新选图或关闭后重试。已保存的二维码未更改。');
+        };
+      }
+      image.src = qrSource(shown, url => { editURL = url; }, true); preview.append(image);
+    } else preview.append(icon('image'), make('span', '', '还没有二维码'));
+    $('edit-qr-content').hidden = !editQrText;
+    $('edit-qr-text').textContent = editQrText ?? '';
+    $('edit-legacy-note').hidden = !editEntry?.image;
+    $('reuse-image').hidden = !editEntry?.image || Boolean(editQrText);
+    $('pick-image').replaceChildren(icon('image'), hasQr(shown) ? '从新照片识别' : '选择二维码照片');
+    editLock();
   }
   function fieldError(detail) { $('edit-error').textContent = detail; $('edit-error').hidden = !detail; }
   function editLock() {
-    for (const id of ['save-code', 'delete-code', 'pick-image', 'edit-close']) $(id).disabled = editBusy || imageBusy;
+    for (const id of ['delete-code', 'pick-image', 'reuse-image', 'edit-close']) $(id).disabled = editBusy || imageBusy;
+    $('save-code').disabled = editBusy || imageBusy || !previewReady;
+    $('edit-qr-status').textContent = imageBusy ? '正在读取并识别二维码…' : '';
   }
   function openEdit(entry, suggest = '') {
     if (!loaded || editDialog.open || catalogBusy) return;
-    editEntry = entry; editImage = entry?.image || null; editThumb = entry?.thumb || null;
+    editEntry = entry; editQrText = entry?.qrText ?? null;
     $('edit-title').textContent = entry ? '编辑料号' : '新增料号';
     $('edit-code').value = entry?.code || suggest;
     $('edit-note').value = entry?.note || '';
     $('edit-aliases').value = entry?.aliases.join(', ') || '';
-    $('delete-code').hidden = !entry; $('image-file').value = '';
-    fieldError(''); previewEdit(); editLock(); editDialog.showModal();
+    $('delete-code').hidden = !entry;
+    fieldError(''); previewEdit(); editDialog.showModal();
   }
   editDialog.addEventListener('cancel', e => { if (editBusy || imageBusy) e.preventDefault(); });
-  editDialog.addEventListener('close', () => { releaseEdit(); editImage = editThumb = null; });
+  editDialog.addEventListener('close', () => { releaseEdit(); editEntry = editQrText = null; });
   $('edit-close').onclick = () => editDialog.close();
-  $('pick-image').onclick = () => $('image-file').click();
+  function beginQr() {
+    if (imageBusy || editBusy) return false;
+    if (!native?.pickQrImage) { fieldError('请在 Android App 中识别二维码照片。'); return false; }
+    imageBusy = true; editLock(); fieldError(''); return true;
+  }
+  $('pick-image').onclick = () => { if (beginQr()) native.pickQrImage(); };
+  $('reuse-image').onclick = async () => {
+    if (!editEntry?.image || !beginQr()) return;
+    try {
+      const encoded = await dataURL(editEntry.image);
+      native.recognizeSavedQr(encoded.slice(encoded.indexOf(',') + 1));
+    } catch { window.partFlowQrResult(null, '无法读取已存原图，原图未更改。'); }
+  };
+  window.partFlowQrResult = (text, error) => {
+    if (!imageBusy || !editDialog.open) return;
+    imageBusy = false; editLock();
+    if (M.validQrText(text)) { editQrText = text; previewEdit(); }
+    else if (error || text !== null) fieldError(error || '二维码内容无法保存。');
+    $('pick-image').focus({preventScroll: true});
+  };
   function typeOf(bytes) {
     if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) return 'image/png';
     if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
@@ -481,26 +528,21 @@
     } catch { throw new Error('图片无法读取，或尺寸太小。请换一张清晰原图。'); }
     finally { URL.revokeObjectURL(url); }
   }
-  $('image-file').onchange = async () => {
-    const file = $('image-file').files[0]; $('image-file').value = '';
-    if (!file || !editDialog.open) return;
-    imageBusy = true; editLock(); fieldError('');
-    try { const result = await prepareImage(file); editImage = result.image; editThumb = result.thumb; previewEdit(); }
-    catch (e) { fieldError(e.message); }
-    finally { imageBusy = false; editLock(); $('pick-image').focus({preventScroll: true}); }
-  };
-  function makeEntry(codeValue, note, aliasList, image, thumb) {
+  function makeEntry(codeValue, note, aliasList, qrText, legacy = null) {
     const code = M.codeOf(codeValue);
     if (!M.codePattern.test(code)) throw new Error('请输入有效料号：1–64 个大写英数字，可含 . _ / -。');
     const aliases = Array.from(new Set(aliasList.map(M.codeOf))).filter(key => key && key !== code);
     if (aliases.length > 8 || aliases.some(key => !M.codePattern.test(key))) throw new Error('别名格式与料号相同，最多 8 个。');
     if (typeof note !== 'string' || note.length > 100) throw new Error('备注最多 100 个字符。');
-    return {code, note: note.trim(), aliases, image, thumb};
+    if (qrText !== null && !M.validQrText(qrText)) throw new Error(`料号 ${code} 的二维码文本无效或过长。`);
+    const entry = {code, note: note.trim(), aliases, qrText};
+    if (qrText === null && legacy?.image) Object.assign(entry, {image: legacy.image, thumb: legacy.thumb});
+    return entry;
   }
   function orderImpact(nextIndex) {
     return cursor > 0 && job?.items.some(({code}) => {
       const before = lookup.get(code); const after = nextIndex.get(code);
-      return before?.code !== after?.code || before?.image !== after?.image;
+      return before?.code !== after?.code || (before?.qrText ?? null) !== (after?.qrText ?? null) || before?.image !== after?.image;
     });
   }
   async function commitCatalog(entries, change) {
@@ -515,17 +557,17 @@
     setCatalog(entries); return true;
   }
   $('edit-form').onsubmit = async e => {
-    e.preventDefault(); if (editBusy || imageBusy || catalogBusy) return;
+    e.preventDefault(); if (editBusy || imageBusy || catalogBusy || !previewReady) return;
     editBusy = true; editLock(); fieldError('');
     try {
       const aliases = $('edit-aliases').value.normalize('NFKC').split(/[,、]/);
-      const entry = makeEntry($('edit-code').value, $('edit-note').value, aliases, editImage, editThumb);
+      const entry = makeEntry($('edit-code').value, $('edit-note').value, aliases, editQrText, editEntry);
       const oldCode = editEntry?.code;
       const entries = [...catalog.values()];
       const index = entries.findIndex(item => item.code === oldCode);
       if (index < 0) entries.push(entry); else entries[index] = entry;
       if (await commitCatalog(entries, s => { if (oldCode && oldCode !== entry.code) s.delete(oldCode); s.put(entry); })) {
-        editDialog.close(); tell(editImage ? '已保存料号和二维码图片。' : '已保存料号，稍后可补图。');
+        editDialog.close(); tell(hasQr(entry) ? '已保存料号和二维码。' : '已保存料号，稍后可添加二维码。');
         (page === 'queue' ? $('job-heading') : $('search'))?.focus({preventScroll: true});
       }
     } catch (err) { fieldError(err.message); }
@@ -535,7 +577,7 @@
     if (!editEntry || editBusy || imageBusy || catalogBusy) return;
     editBusy = true; editLock(); fieldError('');
     try {
-      if (!await ask(`删除 ${editEntry.code}？`, '这会删除本机的料号、别名和二维码图片。', '删除料号')) return;
+      if (!await ask(`删除 ${editEntry.code}？`, '这会删除本机的料号、别名和二维码。', '删除料号')) return;
       const code = editEntry.code;
       if (await commitCatalog([...catalog.values()].filter(e => e.code !== code), s => s.delete(code))) {
         editDialog.close(); tell('已删除料号。');
@@ -550,25 +592,28 @@
       const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob);
     });
   }
-  const BACKUP_ID = 'partflow.catalog/1';
+  const BACKUP_ID = 'partflow.catalog/2';
+  const LEGACY_BACKUP_ID = 'partflow.catalog/1';
   async function readBackup(file) {
     if (file.size > M.MAX_BACKUP) throw new Error('备份超过 64 MB，无法导入。');
     let parsed;
     try { parsed = JSON.parse(await file.text()); } catch { throw new Error('无法读取备份。请选择顺码导出的 JSON 文件。'); }
-    if (parsed?.format !== BACKUP_ID || !Array.isArray(parsed.catalog) || parsed.catalog.length > 3000) throw new Error('不是受支持的顺码备份，或料号太多。');
+    if (![BACKUP_ID, LEGACY_BACKUP_ID].includes(parsed?.format) || !Array.isArray(parsed.catalog) || parsed.catalog.length > 3000) throw new Error('不是受支持的顺码备份，或料号太多。');
     const items = [];
     for (const e of parsed.catalog) {
       if (typeof e?.code !== 'string' || typeof e.note !== 'string' || !Array.isArray(e.aliases) || e.aliases.length > 8 || e.aliases.some(a => typeof a !== 'string')) throw new Error('备份中的料号或别名格式有误。');
-      let image = null, thumb = null;
-      if (e.image !== null) {
+      const qrText = parsed.format === BACKUP_ID ? e.qrText : null;
+      let legacy = null;
+      if (e.image != null) {
+        if (qrText !== null) throw new Error(`料号 ${e.code} 同时包含二维码文本和原图。`);
         const m = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(typeof e.image === 'string' ? e.image : '');
         if (!m || m[1].length > Math.ceil(M.MAX_IMAGE / 3) * 4) throw new Error(`料号 ${e.code} 的图片在备份中无效。`);
         let bytes;
         try { bytes = Uint8Array.from(atob(m[1]), c => c.charCodeAt(0)); }
         catch { throw new Error(`料号 ${e.code} 的图片在备份中损坏。`); }
-        ({image, thumb} = await prepareImage(new Blob([bytes])));
+        legacy = await prepareImage(new Blob([bytes]));
       }
-      items.push(makeEntry(e.code, e.note, e.aliases, image, thumb));
+      items.push(makeEntry(e.code, e.note, e.aliases, qrText, legacy));
     }
     M.index(items); return items;
   }
@@ -583,7 +628,7 @@
       const merged = new Map(catalog); let overlap = 0;
       for (const entry of items) { if (merged.has(entry.code)) overlap++; merged.set(entry.code, entry); }
       M.index(merged.values());
-      if (!await ask(`导入 ${items.length} 个料号？`, `未出现在备份中的本机料号会保留。${overlap ? `备份将替换 ${overlap} 个同名料号的图片、备注及别名。` : '没有同名料号。'}`, '合并导入')) return;
+      if (!await ask(`导入 ${items.length} 个料号？`, `未出现在备份中的本机料号会保留。${overlap ? `备份将替换 ${overlap} 个同名料号的二维码、备注及别名。` : '没有同名料号。'}`, '合并导入')) return;
       if (await commitCatalog([...merged.values()], s => { for (const entry of items) s.put(entry); })) tell(`已导入 ${items.length} 个料号。`);
     } catch (e) { await ask('导入失败', e.message || '未能导入备份。', '知道了'); }
     finally { setCatalogBusy(false); }
@@ -593,10 +638,10 @@
     setCatalogBusy(true);
     try {
       const items = []; let size = 64;
-      for (const {code, note, aliases, image} of catalog.values()) {
-        const item = JSON.stringify({code, note, aliases, image: image ? await dataURL(image) : null});
+      for (const {code, note, aliases, qrText = null, image} of catalog.values()) {
+        const item = JSON.stringify({code, note, aliases, qrText, ...(image ? {image: await dataURL(image)} : {})});
         size += new Blob([item]).size + 1;
-        if (size > M.MAX_BACKUP) throw new Error('料号库备份超过 64 MB，建议用裁好的码图替换过大的图片后再导出。');
+        if (size > M.MAX_BACKUP) throw new Error('料号库备份超过 64 MB，可先把部分已存原图识别为文本码后再导出。');
         items.push(item);
       }
       const payload = [`{"format":"${BACKUP_ID}","catalog":[`, items.join(','), ']}'];

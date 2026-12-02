@@ -18,9 +18,22 @@ test('photo: 48 addresses, 8 codes and 20 exactly specified seed IDs', () => {
   assert.equal(map.has('XXXXXX9493I66'), false);
   assert.equal(map.has('6608509493C49'), false);
   assert.ok(x.items.every(i => map.has(i.code)));
-  assert.ok(seeds.every(e => e.image === null));
+  assert.ok(seeds.every(e => e.qrText === null));
   assert.deepEqual(x.items.slice(0, 8).map(i => map.get(i.code).code),
     ['9493G79', '9494G79', '9493G79', '9494G79', '9493G79', '9494G79', '9493K34', '9494K34']);
+});
+
+test('left and right pairs require matching primary-code prefixes and suffixes', () => {
+  const groups = M.groupCatalog([...M.seeds(), ...['A9493G79', 'A9494G79', 'B9493G79'].map(code => ({code, aliases: ['9494G79']}))]);
+  const g79 = groups.filter(group => group.family === 'G79').map(group => group.rows.map(({entry, side}) => [entry.code, side]));
+  assert.deepEqual(g79, [[['9494G79', '左'], ['9493G79', '右']], [['A9494G79', '左'], ['A9493G79', '右']], [['B9493G79', '右']]]);
+  assert.equal(groups.find(group => group.rows[0].entry.code === '3264').rows[0].side, null);
+});
+
+test('QR text accepts exact payloads and enforces the UTF-8 capacity', () => {
+  assert.equal(M.validQrText('  66087632614#T261012000080#V576075#\r\n😀'), true);
+  assert.equal(M.validQrText('é'.repeat(1165)), true);
+  for (const invalid of [null, '', '\uD800', 'é'.repeat(1166)]) assert.equal(M.validQrText(invalid), false);
 });
 
 test('fences, CRLF, full width punctuation, leading zero, repeated code and numeric order', () => {

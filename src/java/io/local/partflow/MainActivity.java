@@ -6,9 +6,12 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
@@ -21,6 +24,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import com.google.zxing.RGBLuminanceSource;
+import com.google.zxing.WriterException;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -28,20 +33,25 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://partflow.invalid";
     private static final String HOME = ORIGIN + "/index.html";
-    private static final int PICK = 22, SAVE = 23, MAX_BACKUP = 64 * 1024 * 1024;
+    private static final int PICK = 22, SAVE = 23, PICK_QR = 24, MAX_BACKUP = 64 * 1024 * 1024;
+    private static final int MAX_LEGACY_BASE64 = ((8 * 1024 * 1024 + 2) / 3) * 4;
     private static final Map<String, String> ASSETS = Map.of(
         "/index.html", "text/html", "/style.css", "text/css", "/model.js", "text/javascript",
         "/app.js", "text/javascript", "/mark.svg", "image/svg+xml");
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> picker;
+    private final ExecutorService qrWorker = Executors.newSingleThreadExecutor();
     private final LocalBridge bridge = new LocalBridge();
 
     @Override public void onCreate(Bundle saved) {
@@ -79,11 +89,16 @@ public final class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 String path = uri.getPath();
                 if ("https".equals(uri.getScheme()) && "partflow.invalid".equals(uri.getEncodedAuthority())
-                    && path != null && ASSETS.containsKey(path) && "GET".equals(request.getMethod())) {
+                    && path != null && "GET".equals(request.getMethod())) {
                     try {
-                        return new WebResourceResponse(ASSETS.get(path), "UTF-8", 200, "OK",
+                        if ("/qr.svg".equals(path) && uri.getEncodedQuery() != null && uri.getEncodedQuery().length() <= 3 * QrCode.MAX_TEXT_BYTES + 5) {
+                            byte[] svg = QrCode.svg(uri.getQueryParameter("text")).getBytes(StandardCharsets.UTF_8);
+                            return new WebResourceResponse("image/svg+xml", "UTF-8", 200, "OK",
+                                Map.of("X-Content-Type-Options", "nosniff", "Cache-Control", "no-store"), new ByteArrayInputStream(svg));
+                        }
+                        if (ASSETS.containsKey(path)) return new WebResourceResponse(ASSETS.get(path), "UTF-8", 200, "OK",
                             Map.of("X-Content-Type-Options", "nosniff"), getAssets().open(path.substring(1)));
-                    } catch (IOException ignored) {}
+                    } catch (IOException | WriterException ignored) {}
                 }
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
                     Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
@@ -93,17 +108,10 @@ public final class MainActivity extends Activity {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (picker != null) picker.onReceiveValue(null);
                 picker = callback;
-                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-                String[] supported = params.getAcceptTypes();
-                boolean images = false;
-                if (supported != null) for (String type : supported) if (type != null && type.contains("image/")) images = true;
-                if (images) {
-                    pick.setType("image/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/png", "image/jpeg", "image/webp"});
-                } else {
-                    // Some document providers register JSON as plain text or as binary data.
-                    pick.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,
+                // Some document providers register JSON as plain text or as binary data.
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,
                         new String[]{"application/json", "text/plain", "application/octet-stream"});
-                }
                 try { startActivityForResult(pick, PICK); }
                 catch (RuntimeException e) { picker = null; callback.onReceiveValue(null); message("无法打开系统文件选择器。"); }
                 return true;
@@ -129,7 +137,13 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
         if (uri != null && !"content".equals(uri.getScheme())) uri = null;
-        if (request == PICK && picker != null) {
+        if (request == PICK_QR) {
+            if (uri == null) qrResult(null, null);
+            else {
+                Uri photo = uri;
+                scanPhoto(() -> ImageDecoder.createSource(getContentResolver(), photo));
+            }
+        } else if (request == PICK && picker != null) {
             ValueCallback<Uri[]> callback = picker; picker = null;
             callback.onReceiveValue(uri == null ? null : new Uri[]{uri});
         } else if (request == SAVE) {
@@ -153,6 +167,57 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> message(status));
             }, "partflow-export").start();
         }
+    }
+
+    private void pickQrImage() {
+        try { startActivityForResult(new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), PICK_QR); }
+        catch (RuntimeException e) {
+            try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_QR); }
+            catch (RuntimeException unavailable) { qrResult(null, "无法打开系统照片选择器。"); }
+        }
+    }
+
+    private interface PhotoSource { ImageDecoder.Source open(); }
+
+    private void scanPhoto(PhotoSource source) {
+        qrWorker.execute(() -> {
+            String text = null, error = null;
+            try {
+                ImageDecoder.Source photo = source.open();
+                int[] originalSize = {0};
+                text = scanAtSize(photo, 1200, originalSize);
+                if (text == null && originalSize[0] > 1200) text = scanAtSize(photo, 2800, originalSize);
+                if (text == null) error = "没有识别到二维码。请换一张清晰照片，或裁剪到码附近并保留四周留白。";
+            } catch (QrCode.Invalid e) { error = e.getMessage(); }
+            catch (IOException | RuntimeException e) { error = "无法读取这张照片，请换一张再试。"; }
+            qrResult(text, error);
+        });
+    }
+
+    private static String scanAtSize(ImageDecoder.Source source, int maxSide, int[] originalSize) throws IOException, QrCode.Invalid {
+        var bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, ignored) -> {
+            int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+            int longest = originalSize[0] = Math.max(w, h);
+            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            if (longest > maxSide) {
+                double scale = (double) maxSide / longest;
+                decoder.setTargetSize(Math.max(1, (int) Math.round(w * scale)), Math.max(1, (int) Math.round(h * scale)));
+            }
+        });
+        int w = bitmap.getWidth(), h = bitmap.getHeight();
+        int[] pixels = new int[w * h];
+        try { bitmap.getPixels(pixels, 0, w, 0, 0, w, h); }
+        finally { bitmap.recycle(); }
+        // QR PNGs sometimes use transparent white space, which getPixels may report as black.
+        for (int i = 0; i < pixels.length; i++) if ((pixels[i] >>> 24) == 0) pixels[i] = Color.WHITE;
+        return QrCode.recognize(new RGBLuminanceSource(w, h, pixels));
+    }
+
+    private void qrResult(String text, String error) {
+        runOnUiThread(() -> {
+            if (web != null) web.evaluateJavascript("window.partFlowQrResult?.(" + (text == null ? "null" : JSONObject.quote(text))
+                + "," + (error == null ? "null" : JSONObject.quote(error)) + ")", null);
+        });
     }
 
     private void message(String text) {
@@ -183,6 +248,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        qrWorker.shutdownNow();
         bridge.cleanup();
         if (picker != null) { picker.onReceiveValue(null); picker = null; }
         if (web != null) {
@@ -213,6 +279,17 @@ public final class MainActivity extends Activity {
                 CharSequence text = data.getItemAt(0).getText();
                 return text == null ? "" : text.toString();
             } catch (RuntimeException e) { return ""; }
+        }
+
+        @JavascriptInterface public void pickQrImage() { runOnUiThread(() -> { if (web != null) MainActivity.this.pickQrImage(); }); }
+        @JavascriptInterface public void recognizeSavedQr(String base64) {
+            runOnUiThread(() -> {
+                if (web == null) return;
+                if (base64 == null || base64.isEmpty() || base64.length() > MAX_LEGACY_BASE64) {
+                    qrResult(null, "已存原图无法读取，原图未更改。"); return;
+                }
+                scanPhoto(() -> ImageDecoder.createSource(ByteBuffer.wrap(Base64.decode(base64, Base64.DEFAULT))));
+            });
         }
 
         @JavascriptInterface public void setDark(boolean dark) { runOnUiThread(() -> { if (web != null) applyDark(dark); }); }
