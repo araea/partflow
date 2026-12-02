@@ -36,6 +36,35 @@ test('QR text accepts exact payloads and enforces the UTF-8 capacity', () => {
   for (const invalid of [null, '', '\uD800', 'é'.repeat(1166)]) assert.equal(M.validQrText(invalid), false);
 });
 
+test('automatic serials reorder only neighboring pairs and keep all non-serial bytes', () => {
+  const prefix = '  66087632614#T261012';
+  const suffix = '#V576075# \r\n';
+  const template = M.serialTemplate(prefix + '000080' + suffix);
+  let sequence;
+  const issued = Array.from({length: 7}, (_, i) => {
+    // A rescan of a different example from the same date does not restart the established sequence.
+    const label = i ? M.serialTemplate(prefix + '123456' + suffix) : template;
+    assert.equal(label.key, template.key);
+    const result = M.issueSerial(label, sequence, () => 0);
+    sequence = JSON.parse(JSON.stringify(result.sequence));
+    return result.text;
+  });
+  assert.deepEqual(issued, ['000080', '000082', '000081', '000084', '000083', '000086', '000085'].map(s => prefix + s + suffix));
+  assert.notEqual(M.serialTemplate('66087632614#T261013000080#V576075#').key, template.key);
+  assert.notEqual(M.serialTemplate('66087632614#T261012000080#V999999#').key, template.key);
+});
+
+test('only supported payloads are changed, and the last six-digit number never wraps', () => {
+  for (const text of [null, '66087632614#T260230000080#V576075#', '66087632614#T26101200080#V576075#',
+    '66087632614#T261012000080#V576075#X', 'T261012000080']) assert.equal(M.serialTemplate(text), null);
+  const template = M.serialTemplate('A#T260101999998#VB#');
+  const first = M.issueSerial(template, null, () => 0);
+  const last = M.issueSerial(template, first.sequence, () => 0);
+  assert.equal(first.text, 'A#T260101999998#VB#');
+  assert.equal(last.text, 'A#T260101999999#VB#');
+  assert.equal(M.issueSerial(template, last.sequence), null);
+});
+
 test('fences, CRLF, full width punctuation, leading zero, repeated code and numeric order', () => {
   const x = M.parse('```text\r\nSORTQR/1\r\nRANGE ０９-１１\r\n000a ｜ 2 ｜ 11，09\r\n000a | 1 | 10\r\n```');
   assert.deepEqual(x.items, [{slot: 9, code: '000A'}, {slot: 10, code: '000A'}, {slot: 11, code: '000A'}]);

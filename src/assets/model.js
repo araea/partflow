@@ -9,6 +9,34 @@
     return typeof text === 'string' && text.length > 0 && text.length <= MAX_QR_BYTES
       && !/[\uD800-\uDFFF]/u.test(text) && new TextEncoder().encode(text).length <= MAX_QR_BYTES;
   }
+  // Only the known T=YYMMDD+NNNNNN label format is eligible. Keep the original bytes outside NNNNNN.
+  function serialTemplate(text) {
+    if (typeof text !== 'string') return null;
+    const match = /^([ \t\r\n]*)([A-Za-z0-9._/-]+)#T(\d{6})(\d{6})#V([A-Za-z0-9._/-]+)#([ \t\r\n]*)$/.exec(text);
+    if (!match) return null;
+    const [, leading, part, date, digits, vendor, trailing] = match;
+    const year = 2000 + Number(date.slice(0, 2));
+    const month = Number(date.slice(2, 4));
+    const day = Number(date.slice(4));
+    const calendar = new Date(Date.UTC(year, month - 1, day));
+    if (calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+    return {
+      key: `${part}#T${date}#V${vendor}#`, family: `${part}#V${vendor}#`,
+      digits, prefix: `${leading}${part}#T${date}`, suffix: `#V${vendor}#${trailing}`
+    };
+  }
+  function issueSerial(template, previous, random = Math.random) {
+    const start = previous?.start ?? Number(template.digits);
+    const count = previous?.count ?? 0;
+    const next = start + count;
+    if (next > 999999) return null;
+    // Use the label's number first. Then optionally swap each complete pair, never skipping a number permanently.
+    const firstOfPair = count % 2 === 1;
+    const swap = firstOfPair && next < 999999 && random() < 0.5;
+    const offset = swap ? 1 : (!firstOfPair && previous?.swap ? -1 : 0);
+    const digits = String(next + offset).padStart(6, '0');
+    return {text: template.prefix + digits + template.suffix, sequence: {start, count: count + 1, swap}};
+  }
   const MAX_BACKUP = 64 * 1024 * 1024;
   const codePattern = /^[A-Z0-9][A-Z0-9._/-]{0,63}$/;
   const codeOf = (s) => s.normalize('NFKC').trim().toUpperCase();
@@ -121,7 +149,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, groupCatalog, index, suffixCandidates, validQrText, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, groupCatalog, index, suffixCandidates, validQrText, serialTemplate, issueSerial, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

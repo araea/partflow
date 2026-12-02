@@ -115,7 +115,7 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
     });
     db.close();
     // Open the same IndexedDB with a fixture stored in the old app's photo-only format.
-    let qrResult = null, exportText = '', displayState;
+    let qrResult = null, photoResult = null, exportText = '', displayState;
     const example = '10000000000#T260101000001#V000001#';
     const fresh = await JSDOM.fromURL(`http://127.0.0.1:${server.address().port}/index.html`, {
       resources: 'usable', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
@@ -123,6 +123,7 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
         Object.assign(v, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
         mockDialog(v);
         v.TextEncoder = TextEncoder;
+        v.Math.random = () => 0; // Always swap an eligible pair.
         v.FileReader = class {
           readAsDataURL(blob) {
             blob.arrayBuffer().then(bytes => {
@@ -133,7 +134,7 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
         };
         v.PartFlowAndroid = {
           setDark() {}, scanMode(active, boost) { displayState = [active, boost]; }, paste: () => clipboard,
-          pickQrImage() { v.partFlowQrResult(null, null); },
+          pickQrImage() { v.partFlowQrResult(photoResult, null); },
           recognizeSavedQr(base64) {
             assert.equal(Buffer.from(base64, 'base64').toString(), 'fixture');
             v.partFlowQrResult(qrResult, qrResult ? null : '没有识别到二维码');
@@ -188,11 +189,18 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
       const newDraft = 'SORTQR/1\nRANGE 2-2\nDEMO-FULL | 1 | 2';
       const writeDraft = text => { get('draft').value = text; get('draft').dispatchEvent(new current.Event('input')); };
       const savedJob = () => JSON.parse(current.localStorage.getItem('partflow-job'));
+      const savedProgress = () => { const {text, cursor} = savedJob(); return {text, cursor}; };
+      const scanQr = () => get('scan-content').querySelector('img');
+      const scanText = () => new URL(scanQr().src).searchParams.get('text');
+      const serial = s => example.replace('000001#V', `${s}#V`);
       writeDraft(list); get('validate').click();
       await until(() => get('active-job').textContent.includes('已配齐'));
       assert.equal(get('boost').checked, true);
+      assert.equal(get('auto-serial').checked, true);
       clickText(get('active-job'), '开始扫码');
-      assert.equal(get('page-scan').hidden, false);
+      assert.match(get('confirm-title').textContent, /允许自动编号/);
+      get('confirm-dialog').close('ok');
+      await until(() => !get('page-scan').hidden);
       assert.deepEqual(displayState, [true, true]);
       assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '1');
       assert.equal(get('advance').disabled, true);
@@ -201,25 +209,30 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
       qr.dispatchEvent(new fresh.window.Event('load'));
       get('advance').click();
       assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '2');
+      assert.equal(scanText(), serial('000003'));
       assert.equal(savedJob().cursor, 1);
       assert.deepEqual(displayState, [true, true]);
       assert.equal(current.partFlowBack(), true);
       assert.equal(get('page-queue').hidden, false);
       assert.deepEqual(displayState, [false, true]);
       assert.equal(get('queue-resume').hidden, false);
+      go('library'); openLegacy();
+      assert.equal(get('edit-qr-text').textContent, example, 'a displayed but unconfirmed number is not saved as the latest QR');
+      get('edit-close').click(); go('queue');
       get('clear-draft').click();
-      assert.deepEqual(savedJob(), {text: list, cursor: 1}, 'clearing draft retains an unfinished job');
+      assert.deepEqual(savedProgress(), {text: list, cursor: 1}, 'clearing draft retains an unfinished job');
       get('undo-draft').click(); get('validate').click();
       assert.equal(savedJob().cursor, 1, 'validating the same sequence preserves unfinished progress');
       writeDraft(newDraft); get('validate').click();
       assert.equal(get('confirm-dialog').open, true);
       get('confirm-dialog').close('cancel');
-      assert.deepEqual(savedJob(), {text: list, cursor: 1}, 'cancel retains unfinished progress');
+      assert.deepEqual(savedProgress(), {text: list, cursor: 1}, 'cancel retains unfinished progress');
       get('queue-resume').click();
-      get('scan-content').querySelector('img').dispatchEvent(new current.Event('load'));
+      assert.equal(scanText(), serial('000003'), 'reopening the same slot preserves its assigned QR');
+      scanQr().dispatchEvent(new current.Event('load'));
       await new Promise(resolve => setTimeout(resolve, 400));
       get('advance').click();
-      assert.deepEqual(savedJob(), {text: list, cursor: 2});
+      assert.deepEqual(savedProgress(), {text: list, cursor: 2});
       assert.deepEqual(displayState, [false, true], 'finishing releases brightness before exiting scan');
       clickText(get('scan-content'), '录入下一单');
       assert.equal(get('draft').value, newDraft, 'next-list shortcut keeps a new draft prepared earlier');
@@ -230,13 +243,45 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
       assert.equal(get('draft').value, '', 'next list clears the completed list text only');
       assert.equal(savedJob().cursor, 2, 'completed record remains until validating');
       get('undo-draft').click(); get('validate').click();
-      assert.deepEqual(savedJob(), {text: list, cursor: 0}, 'identical list after completion starts a new scan');
+      assert.deepEqual(savedProgress(), {text: list, cursor: 0}, 'identical list after completion starts a new scan');
       assert.equal(get('confirm-dialog').open, false);
-      go('settings'); get('boost').click();
+      go('library'); openLegacy();
+      assert.equal(get('edit-qr-text').textContent, serial('000003'), 'the catalog uses the last confirmed QR');
+      get('edit-close').click();
+      go('settings'); get('boost').click(); get('export').click();
+      assert.equal(JSON.parse(exportText).catalog.find(i => i.code === 'DEMO').qrText, serial('000003'));
       go('queue'); clickText(get('active-job'), '开始扫码');
+      assert.equal(scanText(), serial('000002'), 'a new list continues the previous batch without skipping the swapped number');
       assert.deepEqual(displayState, [true, false], 'opting out still enters scan mode');
-      get('scan-content').querySelector('img').dispatchEvent(new current.Event('error'));
+      scanQr().dispatchEvent(new current.Event('error'));
       assert.deepEqual(displayState, [false, false], 'an unreadable code releases the display override');
+      current.partFlowBack(); clickText(get('active-job'), '开始扫码');
+      scanQr().dispatchEvent(new current.Event('load'));
+      await new Promise(resolve => setTimeout(resolve, 400)); get('advance').click();
+      assert.equal(savedJob().cursor, 1);
+      current.partFlowBack(); go('library'); openLegacy();
+      assert.equal(get('edit-qr-text').textContent, serial('000002'), 'latest QR means the last one confirmed, not the highest number');
+      photoResult = example.replace('260101000001', '260102000040');
+      get('pick-image').click();
+      assert.equal(get('edit-qr-text').textContent, photoResult);
+      get('edit-preview').querySelector('img').dispatchEvent(new current.Event('load'));
+      get('save-code').click(); await until(() => !get('edit-dialog').open);
+      assert.equal(savedJob().cursor, 1, 'a new date for the same part and vendor retains progress');
+      go('queue'); get('queue-resume').click();
+      assert.equal(scanText(), photoResult, 'the pending slot starts at the new date and source serial');
+      get('undo').click(); get('confirm-dialog').close('ok');
+      await until(() => scanText() === serial('000002'));
+      scanQr().dispatchEvent(new current.Event('load'));
+      await new Promise(resolve => setTimeout(resolve, 400)); get('advance').click();
+      assert.equal(scanText(), photoResult);
+      scanQr().dispatchEvent(new current.Event('load'));
+      await new Promise(resolve => setTimeout(resolve, 400)); get('advance').click();
+      clickText(get('scan-content'), '录入下一单');
+      writeDraft(list); get('validate').click();
+      go('settings'); get('auto-serial').click();
+      go('queue'); clickText(get('active-job'), '开始扫码');
+      assert.equal(scanText(), photoResult, 'disabled numbering uses the saved QR without allocating');
+      assert.deepEqual(savedJob().serials.assigned, {});
     } finally { fresh.window.close(); }
     assert.deepEqual(errors, []);
   } finally { w.close(); await new Promise(resolve => server.close(resolve)); }
