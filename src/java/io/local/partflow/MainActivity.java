@@ -188,7 +188,7 @@ public final class MainActivity extends Activity {
                 int[] originalSize = {0};
                 text = scanAtSize(photo, 1200, originalSize);
                 if (text == null && originalSize[0] > 1200) text = scanAtSize(photo, 2800, originalSize);
-                if (text == null) error = "没有识别到二维码。请换一张清晰照片，或裁剪到码附近并保留四周留白。";
+                if (text == null) error = "没有识别到二维码。可换一张清晰照片，也可直接输入或编辑二维码原文。";
             } catch (QrCode.Invalid e) { error = e.getMessage(); }
             catch (IOException | RuntimeException e) { error = "无法读取这张照片，请换一张再试。"; }
             qrResult(text, error);

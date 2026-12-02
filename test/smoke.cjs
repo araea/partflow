@@ -166,7 +166,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     });
     db.close();
     // Open the same IndexedDB with a fixture stored in the old app's photo-only format.
-    let qrResult = null, photoResult = null, exportText = '', displayState;
+    let qrResult = null, exportText = '', displayState;
     const example = '10000000000#T260101000001#V000001#';
     const fresh = await JSDOM.fromURL(`http://127.0.0.1:${server.address().port}/index.html`, {
       resources: 'usable', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
@@ -185,7 +185,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
         };
         v.PartFlowAndroid = {
           setDark() {}, scanMode(active, boost) { displayState = [active, boost]; }, paste: () => clipboard,
-          pickQrImage() { v.partFlowQrResult(photoResult, null); },
+          pickQrImage() { v.partFlowQrResult(null, null); },
           recognizeSavedQr(base64) {
             assert.equal(Buffer.from(base64, 'base64').toString(), 'fixture');
             v.partFlowQrResult(qrResult, qrResult ? null : '没有识别到二维码');
@@ -205,6 +205,25 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       const openLegacy = () => doc.querySelector('[data-code="DEMO"]').click();
       await until(() => typeof current.partFlowBack === 'function');
       go('library'); await until(() => doc.querySelector('[data-code="DEMO"]'));
+      const qrInput = get('manual-qr-text');
+      const typeQr = value => { qrInput.value = value; qrInput.dispatchEvent(new current.Event('input')); };
+      get('add-code').click(); get('edit-code').value = 'MANUAL-DEMO'; get('manual-qr').click();
+      assert.equal(qrInput.value, '');
+      get('manual-qr-apply').click();
+      assert.match(get('manual-qr-error').textContent, /请输入/);
+      typeQr('料'.repeat(777)); get('manual-qr-apply').click();
+      assert.match(get('manual-qr-error').textContent, /过长/);
+      assert.equal(qrInput.getAttribute('aria-invalid'), 'true');
+      const raw = '  a#料号+% &\r\n第二行  ';
+      clipboard = raw; get('manual-qr-paste').click(); await until(() => qrInput.value.includes('第二行'));
+      get('manual-qr-apply').click();
+      assert.equal(get('manual-qr-dialog').open, false);
+      assert.equal(get('edit-qr-text').textContent, raw);
+      const preview = get('edit-preview').querySelector('img');
+      assert.equal(new URL(preview.src).searchParams.get('text'), raw);
+      assert.equal(get('save-code').disabled, true);
+      preview.dispatchEvent(new current.Event('load'));
+      get('save-code').click(); await until(() => doc.querySelector('[data-code="MANUAL-DEMO"]'));
       openLegacy();
       assert.equal(get('edit-preview').querySelector('img').src, 'blob:test-fixture');
       get('pick-image').click(); // Cancelled system picker.
@@ -234,6 +253,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       const backup = JSON.parse(exportText);
       assert.equal(backup.format, 'partflow.catalog/2');
       assert.deepEqual(backup.catalog.find(i => i.code === 'DEMO'), {code: 'DEMO', note: '', aliases: ['DEMO-FULL'], qrText: example});
+      assert.equal(backup.catalog.find(i => i.code === 'MANUAL-DEMO').qrText, raw, 'pasted text is stored verbatim');
       assert.equal(exportText.includes('base64'), false);
       go('queue');
       const list = 'SORTQR/1\nRANGE 1-2\nDEMO-FULL | 2 | 2,1';
@@ -312,26 +332,31 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       assert.equal(savedJob().cursor, 1);
       current.partFlowBack(); go('library'); openLegacy();
       assert.equal(get('edit-qr-text').textContent, serial('000002'), 'latest QR means the last one confirmed, not the highest number');
-      photoResult = example.replace('260101000001', '260102000040');
-      get('pick-image').click();
-      assert.equal(get('edit-qr-text').textContent, photoResult);
+      const newDateQr = serial('000002').replace('260101', '260102');
+      get('manual-qr').click(); assert.equal(qrInput.value, serial('000002'));
+      typeQr('unapplied draft'); assert.equal(current.partFlowBack(), true);
+      assert.equal(get('edit-dialog').open, true);
+      assert.equal(get('edit-qr-text').textContent, serial('000002'));
+      get('manual-qr').click(); assert.equal(qrInput.value, serial('000002'));
+      typeQr(newDateQr); get('manual-qr-apply').click();
+      assert.equal(get('edit-qr-text').textContent, newDateQr);
       get('edit-preview').querySelector('img').dispatchEvent(new current.Event('load'));
       get('save-code').click(); await until(() => !get('edit-dialog').open);
       assert.equal(savedJob().cursor, 1, 'a new date for the same part and vendor retains progress');
       go('queue'); get('queue-resume').click();
-      assert.equal(scanText(), photoResult, 'the pending slot starts at the new date and source serial');
+      assert.equal(scanText(), newDateQr, 'the pending slot starts at the new date and source serial');
       get('undo').click(); get('confirm-dialog').close('ok');
       await until(() => scanText() === serial('000002'));
       scanQr().dispatchEvent(new current.Event('load'));
       await new Promise(resolve => setTimeout(resolve, 400)); get('advance').click();
-      assert.equal(scanText(), photoResult);
+      assert.equal(scanText(), newDateQr);
       scanQr().dispatchEvent(new current.Event('load'));
       await new Promise(resolve => setTimeout(resolve, 400)); get('advance').click();
       clickText(get('scan-content'), '录入下一单');
       writeDraft(list); get('validate').click();
       go('settings'); get('auto-serial').click();
       go('queue'); clickText(get('active-job'), '开始扫码');
-      assert.equal(scanText(), photoResult, 'disabled numbering uses the saved QR without allocating');
+      assert.equal(scanText(), newDateQr, 'disabled numbering uses the saved QR without allocating');
       assert.deepEqual(savedJob().serials.assigned, {});
     } finally { fresh.window.close(); }
     assert.deepEqual(errors, []);

@@ -209,10 +209,16 @@ dialog::backdrop { background: #11140eb5; }
 .form-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .form-grid input, .alias-field input { margin-top: 3px; }
 .alias-field { display: block; margin-top: 8px; }
-.image-preview { display: grid; place-content: center; place-items: center; gap: 4px; min-height: 108px; padding: 8px; margin: 10px 0 6px; background: var(--layer); color: var(--muted); border-radius: 16px; font-size: .87rem; text-align: center; }
+.qr-editor { margin-top: 14px; padding: clamp(10px, 3.5vw, 16px); border-radius: 24px; background: var(--layer); }
+.qr-editor > .hint { margin-top: 4px; }
+.qr-actions { gap: 6px; margin-block: 10px 4px; }
+.qr-actions .btn { flex: 1 1 auto; min-width: 0; padding-inline: 10px; }
+.image-preview { display: grid; place-content: center; place-items: center; gap: 4px; min-height: 64px; padding: 8px; margin-top: 8px; background: var(--paper); color: var(--muted); border-radius: 16px; font-size: .87rem; text-align: center; }
 .image-preview img { display: block; width: 118px; height: 118px; max-width: 100%; object-fit: contain; background: #fff; border-radius: 5px; padding: 4px; }
-.qr-text { max-height: 8rem; overflow: auto; margin: 6px 0 10px; padding: 8px; background: var(--layer); border-radius: 8px; }
+.qr-text { max-height: 8rem; overflow: auto; margin: 0; padding: 8px; background: var(--paper); border-radius: 8px; white-space: pre-wrap; }
 #edit-qr-status:empty { margin: 0; }
+#manual-qr-text { margin-top: 4px; min-height: 90px; }
+#manual-qr-paste { margin-top: 8px; }
 .sheet-actions, .confirm-actions { margin-top: 12px; justify-content: flex-end; flex-wrap: wrap; }
 .match-source { padding: 10px 12px; border-radius: 14px; background: var(--layer); }
 .match-hint { margin-block: 8px 12px; }

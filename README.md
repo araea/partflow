@@ -2,7 +2,7 @@
 
 ![顺码图标：深橄榄绿底上的浅色码片，带珊瑚色扫描线。](src/assets/mark.svg)
 
-Android 13+ 离线应用。可从 [GitHub Releases](https://github.com/araea/partflow/releases) 下载 `PartFlow.apk`。在「料号库」为已有料号选择二维码照片，或者新增料号。App 在手机上读取二维码原文，显示重建的黑白二维码供核对；点保存后只保存原文，不保存新选照片或相册路径，删原照后仍能扫码。建议用只含一个码、四周留白的清晰照片。
+Android 13+ 离线应用。可从 [GitHub Releases](https://github.com/araea/partflow/releases) 下载 `PartFlow.apk`。在「料号库」打开已有料号或新增料号，可从照片识别，也可直接键入或粘贴二维码原文。已有文本码会带入编辑框，换批次时可直接修改日期。生成预览、核对无误后点「保存料号」才会更新；只保存原文，不保存新选照片或相册路径。选照片时建议用只含一个码、四周留白的清晰照片。
 
 预置 20 个雾灯短料号，以及物产、乔路铭各 40 个 7 位短料号：普通色用 `BD7`（黑）、`E69`（红）、`K48`（棕），杠P 只有 `BD7`。二维码留空，可按需补录。料号库可以按备注多选筛选（例如同时选物产、乔路铭），再搜索料号、别名、备注或部位。同系列雾灯 `9494xxx`（左）和 `9493xxx`（右）放在一起；搜索一侧时也会显示同组另一侧。左右件仍是独立料号、独立二维码。
 
@@ -22,7 +22,7 @@ Android 13+ 离线应用。可从 [GitHub Releases](https://github.com/araea/par
 
 - 第一次从原码序号开始，之后每相邻两个号可以互换顺序，例如 `000080、000082、000081、000083`，不会永久跳号或在同批内重复分配；六位用尽时停下，不回到零。每个物料码＋日期＋供应商在本机独立续号。
 - 听到扫码枪确认后点「已扫」，料号库会更新成刚确认的二维码。退出、重开或回退不会给同一件重新编号；换清单会从已分配的号之后继续。已显示但未确认的码仍视为已分配，因为 App 无法判断扫码枪是否已录入。
-- 换箱后，在料号库给该料号识别并保存新标签的照片；同物料、同供应商的新日期会从新码序号开始，不清除当前清单进度。同日期换图不会从头发号。
+- 换箱后，在料号库识别新标签，或点「编辑二维码原文」按新标签修改日期、序号等。对于同物料、同供应商，首次使用的新日期从新码的序号开始，不清除当前清单进度；同日期更新二维码不会从头发号。
 - 料号库备份包含最近确认的二维码，但不包含发号进度。序号仅在本机独立管理，不保证与其他设备或现场系统已用的序号不冲突。
 
 **适用前提**：只有现场允许扫屏和自行编号时才使用自动编号。生成的码不是逐件从实物读到的；若要求准确记录实物的单件序列号或批次，请扫实物。
@@ -40,7 +40,7 @@ RANGE 1-4
 
 ## 项目与构建
 
-本地 WebView + HTML/CSS/JS UI。Android 使用系统照片选择器、ImageDecoder 和 [ZXing](https://github.com/zxing/zxing) 在后台解析二维码；IndexedDB 保存原文（旧图按需保留），扫码时按原文生成 SVG。localStorage 保存当前任务、进度和偏好。不依赖远程服务。料号库采用 Material 3 Expressive 的[筛选芯片](https://m3.material.io/components/chips/guidelines)与形状、色彩分层，参考 [Apple HIG 搜索字段](https://developer.apple.com/design/human-interface-guidelines/search-fields) 和 [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/) 的可见焦点、高对比度、回流与触控目标；未做完整无障碍合规审计。重建的二维码带标准白色留白，不跟随深色主题变色。
+本地 WebView + HTML/CSS/JS UI。Android 使用系统照片选择器、ImageDecoder 和 [ZXing](https://github.com/zxing/zxing) 在后台解析二维码；IndexedDB 保存原文（旧图按需保留），扫码时按原文生成 SVG。localStorage 保存当前任务、进度和偏好。不依赖远程服务。料号库采用 Material 3 Expressive 的[筛选芯片](https://m3.material.io/components/chips/guidelines)与形状、色彩分层，参考 [Apple HIG 搜索字段](https://developer.apple.com/design/human-interface-guidelines/search-fields) 和 [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/) 的可见焦点、高对比度、回流与触控目标；二维码编辑使用 Material 3 Expressive 的[动作分组](https://m3.material.io/components/button-groups/overview)，采用 [Apple HIG 文本字段](https://developer.apple.com/design/human-interface-guidelines/text-fields)建议的持久标签，并提供字段错误提示、可见键盘焦点和至少 48 像素高的按钮。未做完整无障碍合规审计。重建的二维码带标准白色留白，不跟随深色主题变色。
 
 - `./build.sh`：用 Android SDK 35、AAPT2、Java 17+ 和 D8 生成并校验签名的 APK。Termux 默认用 `$HOME/android/sdk`。首次构建下载并校验固定版本的 ZXing Core JAR，后续可复用缓存。需保留 `$HOME/.local/share/partflow/` 的签名密钥和密码文件以便后续更新；不要与 APK 一起分发它们。
 - `node --test test/model.test.js`：纯逻辑测试。

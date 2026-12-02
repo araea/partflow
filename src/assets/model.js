@@ -9,6 +9,24 @@
     return typeof text === 'string' && text.length > 0 && text.length <= MAX_QR_BYTES
       && !/[\uD800-\uDFFF]/u.test(text) && new TextEncoder().encode(text).length <= MAX_QR_BYTES;
   }
+  // The textarea uses LF. Keep original line endings outside the changed span.
+  function updateQrText(raw, value) {
+    if (!raw.includes('\r')) return value;
+    const old = raw.replace(/\r\n?/g, '\n');
+    if (old === value) return raw;
+    const shared = Math.min(old.length, value.length);
+    let prefix = 0, suffix = 0;
+    while (prefix < shared && old[prefix] === value[prefix]) prefix++;
+    while (suffix < shared - prefix && old.at(-1 - suffix) === value.at(-1 - suffix)) suffix++;
+    const rawOffset = count => {
+      let i = 0;
+      while (count-- > 0) { if (raw[i] === '\r' && raw[i + 1] === '\n') i++; i++; }
+      return i;
+    };
+    // Joining a lone CR to an LF must not collapse two visible newlines into one.
+    const join = (a, b) => a + (a.endsWith('\r') && b.startsWith('\n') ? '\n' : '') + b;
+    return join(join(raw.slice(0, rawOffset(prefix)), value.slice(prefix, value.length - suffix)), raw.slice(rawOffset(old.length - suffix)));
+  }
   // Only the known T=YYMMDD+NNNNNN label format is eligible. Keep the original bytes outside NNNNNN.
   function serialTemplate(text) {
     if (typeof text !== 'string') return null;
@@ -190,7 +208,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, validQrText, serialTemplate, issueSerial, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, validQrText, updateQrText, serialTemplate, issueSerial, MAX_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

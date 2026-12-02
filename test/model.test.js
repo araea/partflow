@@ -55,6 +55,11 @@ test('QR text accepts exact payloads and enforces the UTF-8 capacity', () => {
   for (const invalid of [null, '', '\uD800', 'é'.repeat(1166)]) assert.equal(M.validQrText(invalid), false);
 });
 
+test('editing a QR date preserves untouched whitespace and line endings', () => {
+  assert.equal(M.updateQrText(' \r\n#T260101# \r\n', ' \n#T260102# \n'), ' \r\n#T260102# \r\n');
+  assert.equal(M.updateQrText('a\rb', 'a\n\nb').replace(/\r\n?/g, '\n'), 'a\n\nb');
+});
+
 test('automatic serials reorder only neighboring pairs and keep all non-serial bytes', () => {
   const prefix = '  66087632614#T261012';
   const suffix = '#V576075# \r\n';

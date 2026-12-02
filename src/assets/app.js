@@ -175,7 +175,7 @@
     else $('auto-serial').checked = preferences.autoSerial !== false;
   };
   window.partFlowBack = () => {
-    for (const id of ['confirm-dialog', 'match-dialog', 'edit-dialog']) {
+    for (const id of ['confirm-dialog', 'manual-qr-dialog', 'match-dialog', 'edit-dialog']) {
       const dialog = $(id);
       if (!dialog.open) continue;
       if ((id === 'edit-dialog' && (editBusy || imageBusy)) || (id === 'match-dialog' && matchBusy)) return true;
@@ -570,7 +570,7 @@
     }, {once: true});
     img.addEventListener('error', () => {
       if (gen !== scanGeneration) return;
-      frame.replaceChildren(make('p', 'scan-missing', '二维码无法显示。请退出扫码，去料号库重新识别。'));
+      frame.replaceChildren(make('p', 'scan-missing', '二维码无法显示。请退出扫码，去料号库重新设置。'));
       scanHasCode = false; syncDisplay();
       $('scan-announcement').textContent = '二维码无法显示，不能确认当前件。';
     }, {once: true});
@@ -634,35 +634,44 @@
     matchDialog.close(); openEdit(lookup.get(matchSource), matchSource);
   };
   const editDialog = $('edit-dialog');
-  let editEntry, editQrText, editURL, editBusy = false, imageBusy = false, catalogBusy = false, previewReady = true;
+  let editEntry, editQrText, editURL, editBusy = false, imageBusy = false, catalogBusy = false, previewState = 'ready';
+  const shownQrText = () => editQrText ?? latestQrText(editEntry);
   function releaseEdit() { if (editURL) URL.revokeObjectURL(editURL); editURL = null; }
   function previewEdit() {
     releaseEdit(); const preview = $('edit-preview'); preview.replaceChildren();
-    previewReady = !editQrText;
-    const shownText = editQrText ?? latestQrText(editEntry);
+    previewState = editQrText === null ? 'ready' : 'loading';
+    const shownText = shownQrText();
     const shown = shownText ? {qrText: shownText} : editEntry;
     if (hasQr(shown)) {
-      const image = make('img'); image.alt = shownText ? '重新生成的二维码' : '已保存的原图';
-      if (!previewReady) {
-        image.onload = () => { if (editDialog.open && image.isConnected) { previewReady = true; editLock(); } };
+      const image = make('img'); image.alt = shownText ? '根据原文生成的二维码' : '已保存的原图';
+      if (editQrText !== null) {
+        image.onload = () => { if (editDialog.open && image.isConnected) { previewState = 'ready'; editLock(); } };
         image.onerror = () => {
-          if (editDialog.open && image.isConnected) fieldError('新二维码无法显示，请重新选图或关闭后重试。已保存的二维码未更改。');
+          if (!editDialog.open || !image.isConnected) return;
+          previewState = 'failed'; editLock();
+          fieldError('无法生成二维码预览。请检查原文或重新选图，已保存的二维码未更改。');
         };
       }
       image.src = qrSource(shown, url => { editURL = url; }, true, shownText); preview.append(image);
     } else preview.append(icon('image'), make('span', '', '还没有二维码'));
     $('edit-qr-content').hidden = !shownText;
+    $('edit-qr-content').open = true;
+    $('edit-qr-summary').textContent = editQrText === null ? '二维码原文' : '二维码原文 · 待保存';
     $('edit-qr-text').textContent = shownText ?? '';
+    $('manual-qr').replaceChildren(icon('edit'), shownText ? '编辑二维码原文' : '手动输入原文');
     $('edit-legacy-note').hidden = !editEntry?.image;
-    $('reuse-image').hidden = !editEntry?.image || Boolean(editQrText);
-    $('pick-image').replaceChildren(icon('image'), hasQr(shown) ? '从新照片识别' : '选择二维码照片');
+    $('reuse-image').hidden = !editEntry?.image || editQrText !== null;
     editLock();
   }
   function fieldError(detail) { $('edit-error').textContent = detail; $('edit-error').hidden = !detail; }
   function editLock() {
-    for (const id of ['delete-code', 'pick-image', 'reuse-image', 'edit-close']) $(id).disabled = editBusy || imageBusy;
-    $('save-code').disabled = editBusy || imageBusy || !previewReady;
-    $('edit-qr-status').textContent = imageBusy ? '正在读取并识别二维码…' : '';
+    for (const id of ['delete-code', 'manual-qr', 'pick-image', 'reuse-image', 'edit-close']) $(id).disabled = editBusy || imageBusy;
+    $('save-code').disabled = editBusy || imageBusy || previewState !== 'ready';
+    const status = $('edit-qr-status');
+    const message = imageBusy ? '正在读取并识别二维码…'
+      : previewState === 'loading' ? '正在生成预览…'
+        : editQrText !== null && previewState === 'ready' ? '预览已生成。核对无误后，点「保存料号」。' : '';
+    if (status.textContent !== message) status.textContent = message;
   }
   function openEdit(entry, suggest = '', note = '') {
     if (!loaded || editDialog.open || catalogBusy) return;
@@ -677,6 +686,54 @@
   editDialog.addEventListener('cancel', e => { if (editBusy || imageBusy) e.preventDefault(); });
   editDialog.addEventListener('close', () => { releaseEdit(); editEntry = editQrText = null; });
   $('edit-close').onclick = () => editDialog.close();
+  const manualDialog = $('manual-qr-dialog');
+  const manualText = $('manual-qr-text');
+  let rawManualText = '', manualRevision = 0;
+  function fillManual(text) { manualRevision++; rawManualText = text; manualText.value = text; }
+  function manualError(message, invalid = false) {
+    const error = $('manual-qr-error'); error.textContent = message; error.hidden = !message;
+    manualText.setAttribute('aria-describedby', message ? 'manual-qr-help manual-qr-error' : 'manual-qr-help');
+    if (invalid) manualText.setAttribute('aria-invalid', 'true'); else manualText.removeAttribute('aria-invalid');
+  }
+  $('manual-qr').onclick = () => {
+    if (editBusy || imageBusy || manualDialog.open) return;
+    const currentText = shownQrText();
+    fillManual(currentText ?? ''); manualError('');
+    $('manual-qr-help').textContent = currentText
+      ? '已带入当前原文，可直接改日期或批次。请按新标签核对大小写、空格和符号。'
+      : '可键入或粘贴完整原文。请核对大小写、空格和 # 等符号。';
+    manualDialog.showModal(); manualText.focus();
+  };
+  manualDialog.addEventListener('close', () => { if (!manualDialog.open) fillManual(''); });
+  $('manual-qr-cancel').onclick = () => manualDialog.close();
+  manualText.oninput = () => {
+    manualRevision++; rawManualText = M.updateQrText(rawManualText, manualText.value); manualError('');
+  };
+  manualText.addEventListener('paste', e => {
+    if (manualText.selectionStart !== 0 || manualText.selectionEnd !== manualText.value.length) return;
+    const text = e.clipboardData?.getData('text/plain');
+    if (text) { e.preventDefault(); fillManual(text); manualError(''); }
+  });
+  $('manual-qr-paste').onclick = async () => {
+    const revision = manualRevision;
+    const text = await paste();
+    if (!manualDialog.open || revision !== manualRevision) return;
+    if (text) { fillManual(text); manualError(''); manualText.focus(); }
+    else manualError('剪贴板没有可用文本，可直接键入原文。');
+  };
+  $('manual-qr-form').onsubmit = e => {
+    e.preventDefault();
+    if (!manualDialog.open || !editDialog.open || editBusy || imageBusy) return;
+    const text = M.updateQrText(rawManualText, manualText.value);
+    if (!M.validQrText(text)) {
+      const detail = !text ? '请输入二维码原文。'
+        : /[\uD800-\uDFFF]/u.test(text) ? '原文包含无效字符，请核对后重新输入。'
+          : `原文过长，二维码最多支持 ${M.MAX_QR_BYTES.toLocaleString('zh-CN')} 个 UTF-8 字节。`;
+      manualError(detail, true); manualText.focus(); return;
+    }
+    manualDialog.close(); fieldError('');
+    editQrText = text; previewEdit(); $('edit-qr-summary').focus();
+  };
   function beginQr() {
     if (imageBusy || editBusy) return false;
     if (!native?.pickQrImage) { fieldError('请在 Android App 中识别二维码照片。'); return false; }
@@ -754,7 +811,7 @@
     setCatalog(entries); return true;
   }
   $('edit-form').onsubmit = async e => {
-    e.preventDefault(); if (editBusy || imageBusy || catalogBusy || !previewReady) return;
+    e.preventDefault(); if (editBusy || imageBusy || catalogBusy || manualDialog.open || previewState !== 'ready') return;
     editBusy = true; editLock(); fieldError('');
     try {
       const aliases = $('edit-aliases').value.normalize('NFKC').split(/[,、]/);
