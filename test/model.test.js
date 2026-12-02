@@ -116,14 +116,17 @@ test('suffix suggestions are longest first, never resolve implicitly, and do not
   for (const code of ['X32649', 'XC49', 'XOTHER', '6608509494G79', '9494C49']) assert.deepEqual(M.suffixCandidates(code, exact), []);
 });
 
-test('only unique built-in supplier tails resolve automatically, exact IDs and aliases win', () => {
-  const exact = M.index(M.seeds());
-  for (const code of ['3005BD7', '2823E69', '0094BD7']) {
+test('unique preset fog-lamp and supplier tails auto-match; exact IDs and aliases win', () => {
+  const seeds = M.seeds();
+  const exact = M.index(seeds);
+  for (const {code} of seeds) {
     assert.equal(M.resolvePart(`660876${code}`, exact)?.code, code);
     assert.equal(M.resolvePart(code, exact)?.code, code);
     assert.equal(exact.has(`660876${code}`), false, 'auto-matching does not write aliases');
   }
-  for (const code of ['660876094BD7', '6608760094E69', '6608763005BD7Z', '6608763264', '6608769494C49']) assert.equal(M.resolvePart(code, exact), undefined);
+  for (const code of ['660876094BD7', '6608760094E69', '6608763005BD7Z', '66087632649', '6608769494C48']) assert.equal(M.resolvePart(code, exact), undefined);
+  const custom = M.index([{code: 'ABCD', aliases: []}]);
+  assert.equal(M.resolvePart('XYZABCD', custom), undefined, 'custom tails still require confirmation');
   const ambiguous = [...M.seeds(), {code: '5BD7', aliases: ['MANUAL3005BD7']}, {code: 'FULL3005BD7', aliases: []}];
   const withCustom = M.index(ambiguous);
   assert.deepEqual(M.suffixCandidates('PREFIX3005BD7', withCustom).map(e => e.code), ['3005BD7', '5BD7']);

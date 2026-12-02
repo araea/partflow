@@ -31,7 +31,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       const store = req.result.createObjectStore('catalog', {keyPath: 'code'});
       for (const row of model.seeds().filter(e => e.note === '雾灯')) store.add(row);
       store.add(existing);
-      store.add({code: 'CUSTOM', note: '自定义', aliases: ['3006BD7'], qrText: null});
+      store.add({code: 'A9494C49', note: '自定义', aliases: ['3006BD7'], qrText: null});
     };
     req.onsuccess = () => { req.result.close(); resolve(); };
     req.onerror = reject;
@@ -108,10 +108,14 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     clipboard = ' '; byId('paste').click();
     await until(() => byId('notice').textContent.includes('没有可用文本'));
     assert.equal(byId('draft').value, '初始草稿');
-    byId('draft').value = 'SORTQR/1\nRANGE 1-2\n6608763005BD7 | 1 | 1\n6608762823E69 | 1 | 2'; byId('validate').click();
+    byId('draft').value = 'SORTQR/1\nRANGE 1-4\n6608763005BD7 | 1 | 1\n6608762823E69 | 1 | 2\n6608509493C49 | 1 | 3\n6608763264 | 1 | 4'; byId('validate').click();
     const waiting = byId('active-job').querySelector('[data-pending-code="2823E69"]');
     assert.match(waiting.textContent, /乔路铭.*尾号匹配.*6608762823E69.*添加二维码/);
-    assert.match(byId('active-job').textContent, /缺码 1 个/);
+    for (const code of ['9493C49', '3264']) {
+      const row = byId('active-job').querySelector(`[data-pending-code="${code}"]`);
+      assert.match(row.textContent, /雾灯.*尾号匹配.*添加二维码/);
+    }
+    assert.match(byId('active-job').textContent, /缺码 3 个/);
     waiting.click();
     assert.equal(byId('edit-code').value, '2823E69'); assert.equal(byId('edit-aliases').value, '');
     byId('edit-close').click();
@@ -128,15 +132,16 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     byId('draft').value = 'SORTQR/1\nRANGE 1-3\nX | 3 | 1,1,2'; byId('validate').click();
     assert.match(byId('job-errors').textContent, /重复/);
     assert.equal(d.querySelectorAll('.pending-line').length, 8, 'invalid replacement retains previous job');
-    byId('draft').value = 'SORTQR/1\nRANGE 1-1\nNEW9494C49 | 1 | 1'; byId('validate').click();
-    const unresolved = byId('active-job').querySelector('[data-pending-code="NEW9494C49"]');
-    assert.match(unresolved.textContent, /查看尾号建议/);
+    const ambiguousFog = 'NEWA9494C49';
+    byId('draft').value = `SORTQR/1\nRANGE 1-1\n${ambiguousFog} | 1 | 1`; byId('validate').click();
+    const unresolved = byId('active-job').querySelector(`[data-pending-code="${ambiguousFog}"]`);
+    assert.match(unresolved.textContent, /2 个候选短号.*查看尾号建议/);
     unresolved.click();
-    assert.equal(byId('match-source').textContent, 'NEW9494C49');
+    assert.equal(byId('match-source').textContent, ambiguousFog);
     const candidate = d.querySelector('[data-match-code="9494C49"]');
     candidate.click();
     assert.equal(byId('confirm-dialog').open, true);
-    assert.match(byId('confirm-message').textContent, /NEW9494C49 → 9494C49/);
+    assert.ok(byId('confirm-message').textContent.includes(`${ambiguousFog} → 9494C49`));
     byId('confirm-dialog').close('cancel');
     await until(() => !candidate.disabled);
     assert.ok(byId('active-job').contains(unresolved), 'cancel does not change the job or save the alias');
@@ -145,7 +150,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     assert.match(byId('active-job').querySelector('[data-pending-code="9494C49"]').textContent, /添加二维码/);
     assert.match(byId('active-job').textContent, /缺码 1 个/);
     byId('active-job').querySelector('[data-pending-code="9494C49"]').click();
-    assert.equal(byId('edit-aliases').value, 'NEW9494C49'); byId('edit-close').click();
+    assert.equal(byId('edit-aliases').value, ambiguousFog); byId('edit-close').click();
     nav('settings'); byId('copy-prompt').click(); assert.equal(clipboard, model.PROMPT);
     const db = await new Promise((resolve, reject) => {
       const req = idb.open('partflow-local'); req.onsuccess = () => resolve(req.result); req.onerror = reject;
@@ -153,7 +158,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     await new Promise((resolve, reject) => {
       const t = db.transaction('catalog', 'readwrite');
       const persistedAlias = t.objectStore('catalog').get('9494C49');
-      persistedAlias.onsuccess = () => assert.deepEqual(persistedAlias.result.aliases, ['NEW9494C49']);
+      persistedAlias.onsuccess = () => assert.deepEqual(persistedAlias.result.aliases, [ambiguousFog]);
       const preservedVendor = t.objectStore('catalog').get(existing.code);
       preservedVendor.onsuccess = () => assert.deepEqual(preservedVendor.result, existing);
       t.objectStore('catalog').put({code: 'DEMO', aliases: ['DEMO-FULL'], note: '', image: new Blob(['fixture']), thumb: null});

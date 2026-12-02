@@ -85,6 +85,7 @@ RANGE 1-48
   const vendorDetails = code => vendorParts.get(code);
   const vendorSeeds = () => Array.from(vendorParts, ([code, {vendor}]) => ({code, note: vendor, aliases: [], qrText: null}));
   const seeds = () => [...fogSeeds(), ...vendorSeeds()];
+  const presetTails = new Set([...FOG_CODES, ...vendorParts.keys()]);
   function catalogCategory(note, scopes = categories) {
     const text = note.normalize('NFKC');
     return scopes.find(category => text.includes(category));
@@ -128,8 +129,8 @@ RANGE 1-48
     const direct = exact.get(code);
     if (direct) return direct;
     const candidates = suffixCandidates(code, exact);
-    // Only the supplied four digits + three color characters are trusted for automatic matching.
-    if (candidates.length === 1 && vendorParts.has(candidates[0].code)) return candidates[0];
+    // Only preset primary codes are eligible, including the four-digit fog-lamp tails.
+    if (candidates.length === 1 && presetTails.has(candidates[0].code)) return candidates[0];
   }
   const PROMPT = `你是「顺码」App 的排序单转录助手。只读取我照片中下方标题为「零件汇总」的表格。忽略上方「零件信息」表及其「序号」列，忽略页眉、VIN 和其他信息。
 
