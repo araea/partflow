@@ -58,7 +58,25 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
     byId('edit-aliases').value += ', 9493I66'; byId('save-code').click();
     await until(() => byId('edit-error').textContent.includes('已用于'));
     byId('edit-close').click();
-    nav('queue'); byId('sample').click(); byId('validate').click();
+    nav('queue');
+    assert.equal(byId('clear-draft').disabled, true);
+    assert.equal(byId('paste-label').textContent, '粘贴清单');
+    byId('draft').value = '初始草稿';
+    byId('draft').dispatchEvent(new w.Event('input'));
+    assert.equal(byId('paste-label').textContent, '粘贴替换');
+    byId('clear-draft').click();
+    assert.equal(byId('draft').value, '');
+    assert.equal(d.activeElement, byId('undo-draft'));
+    byId('undo-draft').click();
+    assert.equal(byId('draft').value, '初始草稿');
+    clipboard = '来自剪贴板'; byId('paste').click();
+    await until(() => byId('draft').value === clipboard);
+    byId('undo-draft').click();
+    assert.equal(byId('draft').value, '初始草稿');
+    clipboard = ' '; byId('paste').click();
+    await until(() => byId('notice').textContent.includes('没有可用文本'));
+    assert.equal(byId('draft').value, '初始草稿');
+    byId('sample').click(); byId('validate').click();
     assert.equal(byId('draft').value, model.SAMPLE);
     assert.equal(d.querySelectorAll('.pending-line').length, 8);
     assert.match(d.querySelector('.pending-line').textContent, /9493G79/);
@@ -97,7 +115,7 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
     });
     db.close();
     // Open the same IndexedDB with a fixture stored in the old app's photo-only format.
-    let qrResult = null, exportText = '';
+    let qrResult = null, exportText = '', displayState;
     const example = '10000000000#T260101000001#V000001#';
     const fresh = await JSDOM.fromURL(`http://127.0.0.1:${server.address().port}/index.html`, {
       resources: 'usable', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
@@ -114,7 +132,7 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
           }
         };
         v.PartFlowAndroid = {
-          setDark() {}, scanMode() {},
+          setDark() {}, scanMode(active, boost) { displayState = [active, boost]; }, paste: () => clipboard,
           pickQrImage() { v.partFlowQrResult(null, null); },
           recognizeSavedQr(base64) {
             assert.equal(Buffer.from(base64, 'base64').toString(), 'fixture');
@@ -166,10 +184,16 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
       assert.deepEqual(backup.catalog.find(i => i.code === 'DEMO'), {code: 'DEMO', note: '', aliases: ['DEMO-FULL'], qrText: example});
       assert.equal(exportText.includes('base64'), false);
       go('queue');
-      get('draft').value = 'SORTQR/1\nRANGE 1-2\nDEMO-FULL | 2 | 2,1'; get('validate').click();
+      const list = 'SORTQR/1\nRANGE 1-2\nDEMO-FULL | 2 | 2,1';
+      const newDraft = 'SORTQR/1\nRANGE 2-2\nDEMO-FULL | 1 | 2';
+      const writeDraft = text => { get('draft').value = text; get('draft').dispatchEvent(new current.Event('input')); };
+      const savedJob = () => JSON.parse(current.localStorage.getItem('partflow-job'));
+      writeDraft(list); get('validate').click();
       await until(() => get('active-job').textContent.includes('已配齐'));
+      assert.equal(get('boost').checked, true);
       clickText(get('active-job'), '开始扫码');
       assert.equal(get('page-scan').hidden, false);
+      assert.deepEqual(displayState, [true, true]);
       assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '1');
       assert.equal(get('advance').disabled, true);
       const qr = get('scan-content').querySelector('img');
@@ -177,10 +201,42 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
       qr.dispatchEvent(new fresh.window.Event('load'));
       get('advance').click();
       assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '2');
-      assert.equal(JSON.parse(fresh.window.localStorage.getItem('partflow-job')).cursor, 1);
-      assert.equal(fresh.window.partFlowBack(), true);
+      assert.equal(savedJob().cursor, 1);
+      assert.deepEqual(displayState, [true, true]);
+      assert.equal(current.partFlowBack(), true);
       assert.equal(get('page-queue').hidden, false);
-      assert.ok(get('active-job').textContent.includes('1/2'));
+      assert.deepEqual(displayState, [false, true]);
+      assert.equal(get('queue-resume').hidden, false);
+      get('clear-draft').click();
+      assert.deepEqual(savedJob(), {text: list, cursor: 1}, 'clearing draft retains an unfinished job');
+      get('undo-draft').click(); get('validate').click();
+      assert.equal(savedJob().cursor, 1, 'validating the same sequence preserves unfinished progress');
+      writeDraft(newDraft); get('validate').click();
+      assert.equal(get('confirm-dialog').open, true);
+      get('confirm-dialog').close('cancel');
+      assert.deepEqual(savedJob(), {text: list, cursor: 1}, 'cancel retains unfinished progress');
+      get('queue-resume').click();
+      get('scan-content').querySelector('img').dispatchEvent(new current.Event('load'));
+      await new Promise(resolve => setTimeout(resolve, 400));
+      get('advance').click();
+      assert.deepEqual(savedJob(), {text: list, cursor: 2});
+      assert.deepEqual(displayState, [false, true], 'finishing releases brightness before exiting scan');
+      clickText(get('scan-content'), '录入下一单');
+      assert.equal(get('draft').value, newDraft, 'next-list shortcut keeps a new draft prepared earlier');
+      assert.equal(doc.activeElement, get('paste'));
+      assert.equal(get('validate-label').textContent, '校验新清单');
+      writeDraft(list);
+      clickText(get('active-job'), '录入下一单');
+      assert.equal(get('draft').value, '', 'next list clears the completed list text only');
+      assert.equal(savedJob().cursor, 2, 'completed record remains until validating');
+      get('undo-draft').click(); get('validate').click();
+      assert.deepEqual(savedJob(), {text: list, cursor: 0}, 'identical list after completion starts a new scan');
+      assert.equal(get('confirm-dialog').open, false);
+      go('settings'); get('boost').click();
+      go('queue'); clickText(get('active-job'), '开始扫码');
+      assert.deepEqual(displayState, [true, false], 'opting out still enters scan mode');
+      get('scan-content').querySelector('img').dispatchEvent(new current.Event('error'));
+      assert.deepEqual(displayState, [false, false], 'an unreadable code releases the display override');
     } finally { fresh.window.close(); }
     assert.deepEqual(errors, []);
   } finally { w.close(); await new Promise(resolve => server.close(resolve)); }

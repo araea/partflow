@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> picker;
+    private boolean resumed, scanRequested, scanBoost, scanDisplayActive;
     private final ExecutorService qrWorker = Executors.newSingleThreadExecutor();
     private final LocalBridge bridge = new LocalBridge();
 
@@ -233,17 +234,38 @@ public final class MainActivity extends Activity {
         if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : appearance, appearance);
     }
 
-    private void applyScan(boolean on, boolean brighten) {
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        updateScanDisplay();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        updateScanDisplay();
+        super.onPause();
+    }
+
+    private void updateScanDisplay() {
+        boolean active = resumed && scanRequested;
         var window = getWindow();
-        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         var attr = window.getAttributes();
-        float brightness = on && brighten ? 1f : -1f;
+        // Override this window only. NONE follows the current system policy, including adaptive brightness.
+        float brightness = active && scanBoost ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+            : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         if (attr.screenBrightness != brightness) { attr.screenBrightness = brightness; window.setAttributes(attr); }
+        if (active == scanDisplayActive) return;
+        scanDisplayActive = active;
+        if (active) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         var controller = window.getInsetsController();
         if (controller != null) {
-            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            if (on) controller.hide(WindowInsets.Type.systemBars()); else controller.show(WindowInsets.Type.systemBars());
+            if (active) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            } else {
+                controller.show(WindowInsets.Type.systemBars());
+            }
         }
     }
 
@@ -293,7 +315,14 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void setDark(boolean dark) { runOnUiThread(() -> { if (web != null) applyDark(dark); }); }
-        @JavascriptInterface public void scanMode(boolean on, boolean brighten) { runOnUiThread(() -> applyScan(on, brighten)); }
+        @JavascriptInterface public void scanMode(boolean on, boolean brighten) {
+            runOnUiThread(() -> {
+                if (web == null) return;
+                scanRequested = on;
+                scanBoost = brighten;
+                updateScanDisplay();
+            });
+        }
 
         @JavascriptInterface public synchronized boolean backupBegin() {
             if (temp != null || pending != null) return false;

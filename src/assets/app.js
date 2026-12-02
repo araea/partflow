@@ -76,10 +76,11 @@
     lookup = M.index(entries); catalog = new Map(entries.map(e => [e.code, e])); render();
   }
   let page = 'queue';
-  let draftTimer;
-  let preferences = read('partflow-preferences', {});
+  let draftTimer, draftUndo;
+  const preferences = read('partflow-preferences', {});
   let job = null, cursor = 0;
-  let scanGeneration = 0;
+  let scanGeneration = 0, scanHasCode = false;
+  const isComplete = () => Boolean(job && cursor === job.items.length);
   let acceptedAt = -Infinity;
   const savedJob = read('partflow-job', null);
   if (typeof savedJob?.text === 'string') {
@@ -89,10 +90,11 @@
       cursor = Number.isInteger(savedJob.cursor) ? Math.max(0, Math.min(savedJob.cursor, job.items.length)) : 0;
     }
   }
+  const draft = $('draft');
   const storedDraft = read('partflow-draft', '');
-  $('draft').value = typeof storedDraft === 'string' ? storedDraft : '';
+  draft.value = typeof storedDraft === 'string' ? storedDraft : '';
   $('prompt-text').textContent = M.PROMPT;
-  $('boost').checked = preferences.boost === true;
+  $('boost').checked = preferences.boost !== false;
   const dark = matchMedia('(prefers-color-scheme: dark)');
   function setTheme() {
     document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light';
@@ -104,18 +106,18 @@
   }
   function persistDraft() {
     clearTimeout(draftTimer); draftTimer = undefined;
-    const value = $('draft').value;
+    const value = draft.value;
     if (value.length <= M.MAX_TEXT) save('partflow-draft', value);
   }
   async function syncDisplay() {
-    const scanning = page === 'scan' && cursor < (job?.items.length || 0);
+    const scanning = page === 'scan' && scanHasCode;
     if (native) { native.scanMode(scanning, $('boost').checked); return; }
     if (!scanning) { if (wake) { const old = wake; wake = null; await old.release().catch(() => {}); } return; }
     if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || wake || wakeRequest) return;
     wakeRequest = true;
     try {
       const lock = await navigator.wakeLock.request('screen');
-      if (page !== 'scan' || cursor >= job.items.length) await lock.release();
+      if (page !== 'scan' || !scanHasCode || document.visibilityState !== 'visible') await lock.release();
       else {
         wake = lock;
         lock.addEventListener('release', () => { if (wake === lock) wake = null; });
@@ -138,7 +140,7 @@
     for (const b of document.querySelectorAll('.nav-btn')) {
       if (b.dataset.page === page) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     }
-    render(); syncDisplay();
+    render();
     if (changed) window.scrollTo(0, 0);
     if (focus && changed) $(`${page}-title`).focus({preventScroll: true});
   }
@@ -167,37 +169,80 @@
       confirmBox.showModal();
     });
   }
-  function hideErrors() { $('job-errors').hidden = true; $('draft').removeAttribute('aria-invalid'); }
+  function renderComposer() {
+    const hasText = Boolean(draft.value);
+    $('clear-draft').disabled = !hasText;
+    $('paste-label').textContent = hasText ? '粘贴替换' : '粘贴清单';
+    $('validate-label').textContent = isComplete() ? '校验新清单' : '校验清单';
+    $('draft-help').textContent = isComplete() ? '上单已完成。校验新清单后，从第一件开始。'
+      : job ? '此处只编辑草稿。点击校验后才会更新当前清单。'
+        : '可直接编辑，或粘贴 AI 返回的整段清单。';
+    $('draft-recovery').hidden = !draftUndo;
+    $('draft-change').textContent = draftUndo?.message || '';
+  }
+  function hideErrors() {
+    $('job-errors').hidden = true;
+    draft.removeAttribute('aria-invalid'); draft.setAttribute('aria-describedby', 'draft-help');
+  }
   function showErrors(errors) {
-    const p = $('job-errors'); p.replaceChildren(make('h2', '', '清单需要核对'));
-    const list = make('ul'); for (const err of errors) list.append(make('li', '', err)); p.append(list);
-    p.hidden = false; $('draft').setAttribute('aria-invalid', 'true'); p.focus();
+    const p = $('job-errors'); const title = make('h2', '', '清单需要核对'); title.id = 'job-errors-title';
+    const list = make('ul'); list.id = 'job-errors-list';
+    for (const err of errors) list.append(make('li', '', err));
+    p.replaceChildren(title, list, button('返回修改', 'text', () => draft.focus()));
+    p.hidden = false;
+    draft.setAttribute('aria-invalid', 'true'); draft.setAttribute('aria-describedby', 'draft-help job-errors-list');
+    p.focus();
   }
-  $('draft').addEventListener('input', () => { hideErrors(); clearTimeout(draftTimer); draftTimer = setTimeout(persistDraft, 280); });
-  function putDraft(text) {
-    if (text.length > M.MAX_TEXT) { tell('清单文本太长，未粘贴。'); return false; }
-    $('draft').value = text; hideErrors(); persistDraft(); return true;
+  draft.addEventListener('input', () => {
+    draftUndo = undefined; hideErrors(); renderComposer();
+    clearTimeout(draftTimer); draftTimer = setTimeout(persistDraft, 280);
+  });
+  function putDraft(text, message) {
+    if (text === draft.value) return false;
+    if (draft.value) draftUndo = {text: draft.value, message};
+    else if (draftUndo) draftUndo.message = message;
+    draft.value = text; hideErrors(); persistDraft(); renderComposer();
+    $('draft-status').textContent = message;
+    return true;
   }
+  $('clear-draft').onclick = () => {
+    if (putDraft('', '已清空文本。')) $('undo-draft').focus();
+  };
+  $('undo-draft').onclick = () => {
+    if (!draftUndo) return;
+    draft.value = draftUndo.text; draftUndo = undefined;
+    hideErrors(); persistDraft(); renderComposer();
+    $('draft-status').textContent = '已恢复上次的清单文本。';
+    $('paste').focus();
+  };
   $('paste').onclick = async () => {
+    const before = draft.value;
     const text = await paste();
-    if (!text) { $('draft').focus(); tell('未读到文本，可以长按输入框手动粘贴。'); return; }
-    if (putDraft(text)) tell('已粘贴。请对照原单后校验。');
+    if (page !== 'queue' || draft.value !== before) return;
+    if (!text.trim()) { draft.focus(); tell('剪贴板没有可用文本，可以在输入框手动编辑或粘贴。'); return; }
+    if (text.length > M.MAX_TEXT) { tell('剪贴板里的文本太长，未替换清单。'); return; }
+    putDraft(text, before ? '已替换文本。' : '已粘贴清单。');
   };
-  $('sample').onclick = async () => {
-    if ($('draft').value.trim() && $('draft').value !== M.SAMPLE && !await ask('替换输入框？', '会载入这张排序单样例。已校验的清单和进度不受影响。', '载入样例')) return;
-    if (putDraft(M.SAMPLE)) tell('已载入 8 个料号、48 个地址的样例。');
-  };
+  $('sample').onclick = () => putDraft(M.SAMPLE, '已载入样例。');
+  function nextDraft() {
+    // Keep any new draft that was already started while the previous list was active.
+    if (draft.value === job?.text) putDraft('', '已清空上单文本。');
+    if (page === 'queue') window.scrollTo(0, 0);
+    go('queue', false);
+    $('paste').focus();
+  }
   $('validate').onclick = async () => {
-    const text = $('draft').value;
+    const text = draft.value;
     const parsed = M.parse(text);
     if (!parsed.items) { showErrors(parsed.errors); return; }
-    const same = job?.signature === parsed.signature;
-    if (!same && cursor > 0 && !await ask('更换当前清单？', '新清单的扫描顺序与当前不同，继续会清除当前扫码进度。', '更换清单')) return;
+    const completed = isComplete();
+    const continuing = !completed && job?.signature === parsed.signature;
+    if (!continuing && !completed && cursor > 0 && !await ask('更换未完成的清单？', '启用新清单会清除 App 中尚未完成的扫码进度，不会撤销现场系统的录入。', '更换清单')) return;
     const next = {...parsed, text};
-    if (!persistJob(next, same ? cursor : 0)) return;
-    job = next; if (!same) cursor = 0;
-    hideErrors(); renderJob(); $('job-heading')?.focus();
-    if (same && cursor > 0) tell('扫码顺序与当前清单相同，已保留进度。新的一单请先重置扫码进度。');
+    if (!persistJob(next, continuing ? cursor : 0)) return;
+    job = next; if (!continuing) cursor = 0;
+    persistDraft(); hideErrors(); renderJob(); $('job-heading')?.focus();
+    if (continuing && cursor > 0) tell('扫码顺序相同，已保留进度。若是在处理新的一单，请先重置进度。');
   };
   const jobPanel = $('active-job');
   const hasQr = entry => Boolean(entry?.qrText || entry?.image);
@@ -220,25 +265,38 @@
     return !entry ? '未关联' : hasQr(entry) ? '已配码' : '待配码';
   }
   function renderJob() {
+    renderComposer();
     jobPanel.replaceChildren(); jobPanel.hidden = !job;
-    if (!job) return;
     const pending = missingItems();
+    const completed = isComplete();
+    $('queue-resume').hidden = !(cursor > 0 && !completed && loaded && pending.size === 0);
+    if (!job) return;
     const total = job.items.length;
     const card = make('section', 'card job-card'); card.setAttribute('aria-labelledby', 'job-heading');
     const head = make('div', 'job-head');
-    const title = make('h2', '', '当前清单'); title.id = 'job-heading'; title.tabIndex = -1;
+    const title = make('h2', '', completed ? '上一张清单' : '当前清单'); title.id = 'job-heading'; title.tabIndex = -1;
     const unresolved = [...pending.values()].filter(x => !x.entry).length;
     const missingQr = pending.size - unresolved;
     const problem = [unresolved && `未关联 ${unresolved} 个`, missingQr && `缺码 ${missingQr} 个`].filter(Boolean).join(' · ');
-    const badge = make('span', `badge ${loaded && pending.size === 0 ? 'badge-ok' : 'badge-warn'}`, !loaded ? '料号库未就绪' : pending.size ? problem : cursor === total ? '已确认完毕' : '已配齐');
+    const ready = loaded && pending.size === 0;
+    const status = completed ? '已完成' : !loaded ? '料号库未就绪' : problem || (cursor ? '扫码未完成' : '已配齐');
+    const badge = make('span', `badge ${completed || ready ? 'badge-ok' : 'badge-warn'}`, status);
     head.append(title, badge); card.append(head);
     const metrics = make('div', 'metrics');
     for (const [value, label] of [[`${job.first}–${job.last}`, '地址范围'], [`${total}`, '总件数'], [`${cursor}/${total}`, '已确认']]) {
       const m = make('div', 'metric'); m.append(make('strong', '', value), make('small', '', label)); metrics.append(m);
     }
     card.append(metrics);
-    card.append(make('p', 'job-note', !loaded ? '清单已校验，料号库读取完成后才能开始。' : unresolved ? '先关联或新增未识别的料号，再补齐二维码。' : pending.size ? '先给以下料号添加二维码。缺码时不会开始扫码。' : '先核对原单并确认二维码可复用。扫码枪录入成功后，再确认当前件。'));
-    if (pending.size) {
+    const note = completed ? '如需处理下一单，可直接录入新清单。' : !loaded ? '清单已校验，料号库读取完成后才能开始。'
+      : unresolved ? '先关联或新增未识别的料号，再补齐二维码。' : pending.size ? '给以下料号添加二维码后，就可以开始扫码。'
+        : cursor ? `下次从地址 ${job.items[cursor].slot} 继续。` : '先核对原单。扫码枪录入成功后，再确认当前件。';
+    card.append(make('p', 'job-note', note));
+    if (completed) {
+      const actions = make('div', 'job-actions');
+      const record = button('查看完成记录', 'text', startScan); record.disabled = !loaded;
+      actions.append(button('录入下一单', 'tonal', nextDraft, 'plus'), record);
+      card.append(actions);
+    } else if (pending.size) {
       const group = make('div', 'pending-list');
       for (const [key, {source, entry}] of pending) {
         const candidates = entry ? [] : M.suffixCandidates(source, catalog, lookup);
@@ -253,7 +311,7 @@
       }
       card.append(group);
     } else {
-      const start = button(cursor === total ? '查看完成记录' : cursor ? '继续扫码' : '开始扫码', 'primary full', startScan, 'scan');
+      const start = button(cursor ? '继续扫码' : '开始扫码', 'primary full', startScan, 'scan');
       start.disabled = !loaded; card.append(start);
     }
     const details = make('details', 'details');
@@ -270,8 +328,8 @@
       details.append(list);
     });
     card.append(details);
-    if (cursor > 0) {
-      card.append(make('p', 'hint', '如果是顺序相同的新一单，扫码前请先重置进度。'));
+    if (!completed && cursor > 0) {
+      card.append(make('p', 'hint', '若要用同一顺序处理新的一单，请先重置进度。'));
       card.append(button('重置扫码进度', 'text', async () => {
         if (await ask('从头扫码？', '这只会重置 App 里的进度，不会撤销扫码枪已录入的记录。', '重置进度') && persistJob(job, 0)) {
           cursor = 0; renderJob(); $('job-heading')?.focus(); tell('已重置，请和现场系统记录核对。');
@@ -280,8 +338,9 @@
     }
     jobPanel.append(card);
   }
+  $('queue-resume').onclick = startScan;
   async function startScan() {
-    if (!loaded || !job || missingItems().size) return;
+    if (!loaded || !job || (!isComplete() && missingItems().size)) return;
     if (cursor === 0 && !read('partflow-first-scan', false)) {
       if (!await ask('确认可以扫屏复用？', '若二维码含随实物变化的单件码或批次，必须扫实物。请先用现场扫码枪试扫并核对内容；App 不会自动接收扫码枪的结果。', '已确认，开始')) return;
       save('partflow-first-scan', true);
@@ -332,6 +391,7 @@
   $('add-code').onclick = () => openEdit();
   let scanURL;
   function releaseScan() {
+    scanHasCode = false;
     if (scanURL) { URL.revokeObjectURL(scanURL); scanURL = null; }
     $('scan-content').replaceChildren();
   }
@@ -346,9 +406,10 @@
       const card = make('section', 'card empty done'); const symbol = make('div', 'info-icon'); symbol.append(icon('check'));
       const heading = make('h2', '', '清单已确认完毕'); heading.tabIndex = -1;
       card.append(symbol, heading, make('p', '', `${total} / ${total} 件 · 地址 ${job.first}–${job.last}。请与现场系统核对结果。`));
-      const actions = make('div', 'row wrap'); actions.append(button('返回清单', 'primary', () => go('queue'), 'arrow', true));
+      const actions = make('div', 'row wrap');
+      actions.append(button('录入下一单', 'primary', nextDraft, 'arrow', true), button('返回清单', 'text', () => go('queue')));
       card.append(actions); root.append(card); $('scan-announcement').textContent = `已手动确认全部 ${total} 件。`;
-      syncDisplay(); return;
+      return;
     }
     const item = job.items[cursor]; const entry = lookup.get(item.code);
     const top = make('div', 'scan-top'); const slot = make('div'); const label = make('div', 'scan-id');
@@ -367,8 +428,8 @@
     const advance = button(cursor === total - 1 ? '已扫，完成清单' : '已扫，下一件', 'primary full', event => {
       const now = performance.now();
       if (gen !== scanGeneration || now - acceptedAt < 400 || !persistJob(job, cursor + 1)) return;
-      acceptedAt = now; cursor++; renderScan(event.detail === 0);
-      if (cursor === total) root.querySelector('h2')?.focus({preventScroll: true});
+      acceptedAt = now; cursor++; renderScan(event.detail === 0); syncDisplay();
+      if (cursor === total) root.querySelector('h2')?.focus();
     }, 'check');
     advance.id = 'advance'; advance.disabled = true;
     const next = job.items[cursor + 1];
@@ -381,9 +442,11 @@
     img.addEventListener('error', () => {
       if (gen !== scanGeneration) return;
       frame.replaceChildren(make('p', 'scan-missing', '二维码无法显示。请退出扫码，去料号库重新识别。'));
+      scanHasCode = false; syncDisplay();
       $('scan-announcement').textContent = '二维码无法显示，不能确认当前件。';
     }, {once: true});
     img.src = qrSource(entry, url => { scanURL = url; }); frame.append(img); root.append(frame, panel);
+    scanHasCode = true;
     $('scan-announcement').textContent = `第 ${cursor + 1} 件，地址 ${item.slot}，料号 ${entry.code}。`;
   }
   $('undo').onclick = async () => {
@@ -391,7 +454,7 @@
     if (!persistJob(job, cursor - 1)) return;
     cursor--; renderScan(); syncDisplay(); $('scan-title').focus({preventScroll: true});
   };
-  function render() { renderJob(); renderCatalog(); renderScan(); }
+  function render() { renderJob(); renderCatalog(); renderScan(); syncDisplay(); }
   const matchDialog = $('match-dialog');
   let matchSource = '', matchBusy = false;
   function matchError(text) { $('match-error').textContent = text; $('match-error').hidden = !text; }
