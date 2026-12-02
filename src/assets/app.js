@@ -147,10 +147,10 @@
   $('exit-scan').onclick = () => go('queue');
   $('boost').onchange = () => { preferences.boost = $('boost').checked; save('partflow-preferences', preferences); syncDisplay(); };
   window.partFlowBack = () => {
-    for (const id of ['confirm-dialog', 'edit-dialog']) {
+    for (const id of ['confirm-dialog', 'match-dialog', 'edit-dialog']) {
       const dialog = $(id);
       if (!dialog.open) continue;
-      if (id === 'edit-dialog' && (editBusy || imageBusy)) return true;
+      if ((id === 'edit-dialog' && (editBusy || imageBusy)) || (id === 'match-dialog' && matchBusy)) return true;
       dialog.close('cancel'); return true;
     }
     if (page !== 'queue') { go('queue'); return true; }
@@ -210,7 +210,8 @@
   }
   function jobStatus(code) {
     if (!loaded) return '读取中';
-    return lookup.get(code)?.image ? '已配图' : '待配图';
+    const entry = lookup.get(code);
+    return !entry ? '未关联' : entry.image ? '已配图' : '待配图';
   }
   function renderJob() {
     jobPanel.replaceChildren(); jobPanel.hidden = !job;
@@ -220,21 +221,29 @@
     const card = make('section', 'card job-card'); card.setAttribute('aria-labelledby', 'job-heading');
     const head = make('div', 'job-head');
     const title = make('h2', '', '当前清单'); title.id = 'job-heading'; title.tabIndex = -1;
-    const badge = make('span', `badge ${loaded && pending.size === 0 ? 'badge-ok' : 'badge-warn'}`, !loaded ? '料号库未就绪' : pending.size ? `缺图 ${pending.size} 个料号` : cursor === total ? '已确认完毕' : '已配齐');
+    const unresolved = [...pending.values()].filter(x => !x.entry).length;
+    const missingImages = pending.size - unresolved;
+    const problem = [unresolved && `未关联 ${unresolved} 个`, missingImages && `缺图 ${missingImages} 个`].filter(Boolean).join(' · ');
+    const badge = make('span', `badge ${loaded && pending.size === 0 ? 'badge-ok' : 'badge-warn'}`, !loaded ? '料号库未就绪' : pending.size ? problem : cursor === total ? '已确认完毕' : '已配齐');
     head.append(title, badge); card.append(head);
     const metrics = make('div', 'metrics');
     for (const [value, label] of [[`${job.first}–${job.last}`, '地址范围'], [`${total}`, '总件数'], [`${cursor}/${total}`, '已确认']]) {
       const m = make('div', 'metric'); m.append(make('strong', '', value), make('small', '', label)); metrics.append(m);
     }
     card.append(metrics);
-    card.append(make('p', 'job-note', !loaded ? '清单已校验，料号库读取完成后才能开始。' : pending.size ? '先给以下料号补图。缺图时不会开始扫码。' : '先核对原单并确认二维码可复用。扫码枪录入成功后，再确认当前件。'));
+    card.append(make('p', 'job-note', !loaded ? '清单已校验，料号库读取完成后才能开始。' : unresolved ? '先关联或新增未识别的料号，再补齐二维码图片。' : pending.size ? '先给以下料号补图。缺图时不会开始扫码。' : '先核对原单并确认二维码可复用。扫码枪录入成功后，再确认当前件。'));
     if (pending.size) {
       const group = make('div', 'pending-list');
       for (const [key, {source, entry}] of pending) {
-        const b = make('button', 'pending-line'); b.type = 'button';
+        const candidates = entry ? [] : M.suffixCandidates(source, catalog, lookup);
+        const b = make('button', 'pending-line'); b.type = 'button'; b.dataset.pendingCode = key;
         const details = make('div'); details.append(make('strong', 'mono', key));
         if (source !== key) details.append(make('div', 'tiny mono', source));
-        b.append(details, make('span', 'btn-label', '添加图片')); b.onclick = () => openEdit(entry, key); group.append(b);
+        if (candidates.length) details.append(make('div', 'tiny', `找到 ${candidates.length} 个候选短号`));
+        const action = entry ? '添加图片' : candidates.length ? '查看尾号建议' : '新增料号';
+        b.append(details, make('span', 'btn-label', action));
+        b.onclick = () => candidates.length ? openMatch(source) : openEdit(entry, key);
+        group.append(b);
       }
       card.append(group);
     } else {
@@ -370,6 +379,55 @@
     cursor--; renderScan(); syncDisplay(); $('scan-title').focus({preventScroll: true});
   };
   function render() { renderJob(); renderCatalog(); renderScan(); }
+  const matchDialog = $('match-dialog');
+  let matchSource = '', matchBusy = false;
+  function matchError(text) { $('match-error').textContent = text; $('match-error').hidden = !text; }
+  function matchLock(value) {
+    matchBusy = value;
+    for (const b of matchDialog.querySelectorAll('button')) b.disabled = value;
+  }
+  function openMatch(source) {
+    if (!loaded || matchDialog.open || catalogBusy) return;
+    const candidates = M.suffixCandidates(source, catalog, lookup);
+    if (!candidates.length) return;
+    matchSource = source;
+    $('match-source').textContent = source;
+    const list = $('match-list'); list.replaceChildren();
+    for (const candidate of candidates) {
+      const b = make('button', 'pending-line'); b.type = 'button'; b.dataset.matchCode = candidate.code;
+      const detail = make('div'); detail.append(make('strong', 'mono', candidate.code));
+      if (candidate.note) detail.append(make('div', 'tiny', candidate.note));
+      b.append(detail, make('span', `badge ${candidate.image ? 'badge-ok' : 'badge-warn'}`, candidate.image ? '已配图' : '待上传'));
+      b.addEventListener('click', () => confirmMatch(source, candidate.code, b)); list.append(b);
+    }
+    matchError(''); matchLock(false); matchDialog.showModal();
+  }
+  async function confirmMatch(source, target, control) {
+    if (matchBusy || catalogBusy) return;
+    matchLock(true); matchError('');
+    let saved = false;
+    try {
+      const entry = catalog.get(target);
+      if (!entry || !M.suffixCandidates(source, catalog, lookup).includes(entry)) throw new Error('可匹配料号已变化，请关闭后重新查看建议。');
+      if (!await ask('确认关联这两个料号？', `${source} → ${target}。以后清单上的这个完整料号会使用该短号的二维码。请确认两者对应的是同一物料。`, '确认关联')) return;
+      const next = makeEntry(entry.code, entry.note, [...entry.aliases, source], entry.image, entry.thumb);
+      const entries = [...catalog.values()].map(e => e.code === target ? next : e);
+      saved = await commitCatalog(entries, s => s.put(next));
+      if (saved) {
+        matchDialog.close();
+        tell(entry.image ? `已关联到 ${target}，使用该料号的二维码。` : `已关联到 ${target}，还需添加二维码图片。`);
+        const pending = [...jobPanel.querySelectorAll('[data-pending-code]')].find(b => b.dataset.pendingCode === target);
+        (pending || $('job-heading'))?.focus();
+      }
+    } catch (err) { matchError(err.message || '未能保存关联，请重试。'); }
+    finally { matchLock(false); if (!saved && matchDialog.open) control.focus({preventScroll: true}); }
+  }
+  matchDialog.addEventListener('cancel', e => { if (matchBusy) e.preventDefault(); });
+  $('match-close').onclick = () => { if (!matchBusy) matchDialog.close(); };
+  $('match-new').onclick = () => {
+    if (matchBusy) return;
+    matchDialog.close(); openEdit(lookup.get(matchSource), matchSource);
+  };
   const editDialog = $('edit-dialog');
   let editEntry, editImage, editThumb, editURL, editBusy = false, imageBusy = false, catalogBusy = false;
   function releaseEdit() { if (editURL) URL.revokeObjectURL(editURL); editURL = null; }

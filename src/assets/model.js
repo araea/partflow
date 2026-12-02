@@ -33,6 +33,16 @@ RANGE 1-48
     }
     return map;
   }
+  // Candidates are never a resolution. The caller must save one as an explicit alias.
+  function suffixCandidates(code, catalog, resolved) {
+    if (resolved.has(code)) return [];
+    const result = [];
+    for (let start = 1; start <= code.length - 4; start++) {
+      const candidate = catalog.get(code.slice(start));
+      if (candidate) result.push(candidate);
+    }
+    return result;
+  }
   const PROMPT = `你是「顺码」App 的排序单转录助手。只读取我照片中下方标题为「零件汇总」的表格。忽略上方「零件信息」表及其「序号」列，忽略页眉、VIN 和其他信息。
 
 从「零件汇总」逐行抄录「零件号」「数量」「料车地址」。零件号按原字抄录，用大写英数字，保留前导零；仔细区分 I/1、O/0。数量用表上印的数量，不要用数出来的地址数替换。把同一行的地址全部抄下来，地址之间用英文半角逗号；不要把料车地址当成行序、位号或数量。照片有换行时，把属于同一格的地址合在一行。同料号如果在原表分成几行，逐行保留。
@@ -91,7 +101,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, index, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, index, suffixCandidates, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

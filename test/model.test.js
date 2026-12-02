@@ -46,3 +46,16 @@ test('cross-catalog duplicate aliases/primary code rejected', () => {
   assert.throws(() => M.index([...entries, {code: '6608509493I66', aliases: []}]), /6608509493I66/);
   assert.throws(() => M.index([...entries, {code: '3264', aliases: []}]), /3264/);
 });
+
+test('suffix suggestions are longest first, never resolve implicitly, and do not override exact aliases', () => {
+  const entries = [...M.seeds(), {code: 'A9494C49', aliases: []}, {code: 'C49', aliases: []}];
+  const catalog = new Map(entries.map(entry => [entry.code, entry]));
+  const resolved = M.index(entries);
+  assert.deepEqual(M.suffixCandidates('NEW-A9494C49', catalog, resolved).map(e => e.code), ['A9494C49', '9494C49']);
+  assert.equal(resolved.has('NEW-A9494C49'), false);
+  assert.deepEqual(M.suffixCandidates('X3264', catalog, resolved).map(e => e.code), ['3264']);
+  assert.deepEqual(M.suffixCandidates('X32649', catalog, resolved), []);
+  assert.deepEqual(M.suffixCandidates('XC49', catalog, resolved), []);
+  assert.deepEqual(M.suffixCandidates('6608509494G79', catalog, resolved), []);
+  assert.deepEqual(M.suffixCandidates('9494C49', catalog, resolved), []);
+});

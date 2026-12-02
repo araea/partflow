@@ -61,12 +61,32 @@ test('initial catalog, sample, correction, alias editing and scan progress', asy
     byId('draft').value = 'SORTQR/1\nRANGE 1-3\nX | 3 | 1,1,2'; byId('validate').click();
     assert.match(byId('job-errors').textContent, /重复/);
     assert.equal(d.querySelectorAll('.pending-line').length, 8, 'invalid replacement retains previous job');
+    byId('draft').value = 'SORTQR/1\nRANGE 1-1\nNEW9494C49 | 1 | 1'; byId('validate').click();
+    const unresolved = byId('active-job').querySelector('[data-pending-code="NEW9494C49"]');
+    assert.match(unresolved.textContent, /查看尾号建议/);
+    unresolved.click();
+    assert.equal(byId('match-source').textContent, 'NEW9494C49');
+    const candidate = d.querySelector('[data-match-code="9494C49"]');
+    candidate.click();
+    assert.equal(byId('confirm-dialog').open, true);
+    assert.match(byId('confirm-message').textContent, /NEW9494C49 → 9494C49/);
+    byId('confirm-dialog').close('cancel');
+    await until(() => !candidate.disabled);
+    assert.ok(byId('active-job').contains(unresolved), 'cancel does not change the job or save the alias');
+    candidate.click(); byId('confirm-dialog').close('ok');
+    await until(() => !byId('match-dialog').open);
+    assert.match(byId('active-job').querySelector('[data-pending-code="9494C49"]').textContent, /添加图片/);
+    assert.match(byId('active-job').textContent, /缺图 1 个/);
+    byId('active-job').querySelector('[data-pending-code="9494C49"]').click();
+    assert.equal(byId('edit-aliases').value, 'NEW9494C49'); byId('edit-close').click();
     nav('settings'); byId('copy-prompt').click(); assert.equal(clipboard, model.PROMPT);
     const db = await new Promise((resolve, reject) => {
       const req = idb.open('partflow-local'); req.onsuccess = () => resolve(req.result); req.onerror = reject;
     });
     await new Promise((resolve, reject) => {
       const t = db.transaction('catalog', 'readwrite');
+      const persistedAlias = t.objectStore('catalog').get('9494C49');
+      persistedAlias.onsuccess = () => assert.deepEqual(persistedAlias.result.aliases, ['NEW9494C49']);
       t.objectStore('catalog').put({code: 'DEMO', aliases: ['DEMO-FULL'], note: '', image: new Blob(['fixture']), thumb: null});
       t.oncomplete = resolve; t.onerror = reject;
     });

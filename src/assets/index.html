@@ -72,7 +72,7 @@
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></div><div><h2>料号库备份</h2><p>包含料号、备注和原始二维码图片，不含本次清单和扫码进度。卸载前请导出。</p><div class="row wrap"><button id="export" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>导出备份</button><button id="pick-backup" class="btn outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>导入备份</button></div><input id="backup-file" type="file" accept=".json,application/json" hidden></div></section>
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>扫码显示</h2><p>扫码页保持屏幕常亮。扫码枪成功录入后，再确认当前件。</p><label class="toggle-row" for="boost"><span>扫码时提高屏幕亮度</span><input type="checkbox" id="boost" role="switch"></label></div></section>
         <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用料号图片替代。</p></aside>
-        <p class="version">顺码 1.0.1 <span>／</span> 料号、图片和清单仅存本机</p>
+        <p class="version">顺码 1.1.0 <span>／</span> 料号、图片和清单仅存本机</p>
       </section>
       <section id="page-scan" class="page scan-page" aria-labelledby="scan-title" hidden>
         <header class="scan-bar"><button type="button" class="btn tonal" id="exit-scan"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>清单</button><h1 id="scan-title" tabindex="-1">扫码模式</h1><button type="button" class="btn text" id="undo">回退</button></header>
@@ -98,6 +98,16 @@
       <p class="form-error" id="edit-error" role="alert" hidden></p>
       <div class="row sheet-actions"><button class="btn danger" id="delete-code" type="button" hidden>删除料号</button><button class="btn primary" id="save-code" type="submit">保存料号<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button></div>
     </form>
+  </dialog>
+  <dialog id="match-dialog" aria-labelledby="match-title" aria-describedby="match-help">
+    <div class="sheet">
+      <div class="sheet-grip" aria-hidden="true"></div><header class="sheet-header"><div><div class="overline">清单料号未关联</div><h2 id="match-title">尾号匹配建议</h2></div><button class="btn icon-btn tonal" type="button" id="match-close" aria-label="关闭匹配建议" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <div class="match-source"><div class="overline">清单上的完整料号</div><strong class="mono" id="match-source"></strong></div>
+      <p class="hint match-hint" id="match-help">尾号相同不一定是同一种物料。请对照实物标签，选择要关联的已录入料号。</p>
+      <div class="pending-list" id="match-list"></div>
+      <p id="match-error" class="form-error" role="alert" hidden></p>
+      <button type="button" class="btn outline full" id="match-new"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>按完整料号新增</button>
+    </div>
   </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <form class="sheet confirm-sheet" method="dialog"><div class="sheet-grip" aria-hidden="true"></div><h2 id="confirm-title"></h2><p id="confirm-message"></p><div class="row confirm-actions"><button class="btn tonal" value="cancel" autofocus>取消</button><button class="btn primary" value="ok" id="confirm-ok">确认</button></div></form>

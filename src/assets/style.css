@@ -179,6 +179,10 @@ dialog::backdrop { background: #11140eb5; }
 .image-preview { display: grid; place-content: center; place-items: center; gap: 4px; min-height: 108px; padding: 8px; margin: 10px 0 6px; background: var(--layer); color: var(--muted); border-radius: 16px; font-size: .87rem; text-align: center; }
 .image-preview img { display: block; width: 118px; height: 118px; max-width: 100%; object-fit: contain; background: #fff; border-radius: 5px; padding: 4px; }
 .sheet-actions, .confirm-actions { margin-top: 12px; justify-content: flex-end; flex-wrap: wrap; }
+.match-source { padding: 10px 12px; border-radius: 14px; background: var(--layer); }
+.match-hint { margin-block: 8px 12px; }
+#match-dialog .pending-line { min-height: 58px; }
+#match-new { margin-top: 12px; }
 .confirm-sheet { padding-top: 16px; }
 .confirm-sheet p { color: var(--muted); margin-top: 8px; overflow-wrap: anywhere; }
 .form-error { margin-top: 8px; font-size: .86rem; font-weight: 650; }
