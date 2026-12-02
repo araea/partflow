@@ -7,7 +7,7 @@ test('photo: 48 addresses, 8 codes and 20 exactly specified seed IDs', () => {
   assert.deepEqual(x.errors, []);
   assert.equal(x.items.length, 48);
   assert.deepEqual(x.items.map(i => i.slot), Array.from({length: 48}, (_, i) => i + 1));
-  const seeds = M.seeds();
+  const seeds = M.seeds().filter(e => e.note === '雾灯');
   assert.equal(seeds.length, 20);
   assert.equal(seeds.filter(e => e.aliases.length).length, 8);
   assert.deepEqual(seeds.slice(-4).map(e => e.code), ['3261', '3262', '3263', '3264']);
@@ -21,6 +21,25 @@ test('photo: 48 addresses, 8 codes and 20 exactly specified seed IDs', () => {
   assert.ok(seeds.every(e => e.qrText === null));
   assert.deepEqual(x.items.slice(0, 8).map(i => map.get(i.code).code),
     ['9493G79', '9494G79', '9493G79', '9494G79', '9493G79', '9494G79', '9493K34', '9494K34']);
+});
+
+test('all 80 supplier tails preserve color rules, leading zeroes and placement', () => {
+  const entries = M.vendorSeeds();
+  assert.equal(M.seeds().length, 100);
+  assert.equal(entries.length, 80);
+  for (const [note, ordinary, p] of [
+    ['物产', '3006 3007 3008 3009 3005 3004 2493 2494 2495 2496', '0425 0426 0424 0427 0092 0094 6819 6821 6824 6832'],
+    ['乔路铭', '2827 2828 2829 2830 2831 2832 2823 2824 2825 2826', '3879 3877 3880 3878 3882 3881 3873 3874 3875 3876']
+  ]) {
+    const expected = [...ordinary.split(' ').flatMap(prefix => ['BD7', 'E69', 'K48'].map(color => prefix + color)), ...p.split(' ').map(prefix => prefix + 'BD7')];
+    assert.deepEqual(entries.filter(e => e.note === note).map(e => e.code), expected);
+  }
+  assert.ok(entries.every(e => !e.aliases.length && e.qrText === null));
+  assert.equal(M.vendorDetails('3005BD7').label, '轮眉前段（非P） · 右前 · 黑');
+  assert.equal(M.vendorDetails('2823E69').label, '门下 · 右后 · 红');
+  assert.equal(M.vendorDetails('0094BD7').label, '轮眉前段 · 左前 · 黑');
+  assert.equal(M.catalogCategory('门下 / 物产'), '物产');
+  assert.equal(M.catalogCategory('灯罩 / 雾灯', ['物产', '乔路铭']), undefined);
 });
 
 test('left and right pairs require matching primary-code prefixes and suffixes', () => {
@@ -90,14 +109,25 @@ test('cross-catalog duplicate aliases/primary code rejected', () => {
 });
 
 test('suffix suggestions are longest first, never resolve implicitly, and do not override exact aliases', () => {
-  const entries = [...M.seeds(), {code: 'A9494C49', aliases: []}, {code: 'C49', aliases: []}];
-  const catalog = new Map(entries.map(entry => [entry.code, entry]));
-  const resolved = M.index(entries);
-  assert.deepEqual(M.suffixCandidates('NEW-A9494C49', catalog, resolved).map(e => e.code), ['A9494C49', '9494C49']);
-  assert.equal(resolved.has('NEW-A9494C49'), false);
-  assert.deepEqual(M.suffixCandidates('X3264', catalog, resolved).map(e => e.code), ['3264']);
-  assert.deepEqual(M.suffixCandidates('X32649', catalog, resolved), []);
-  assert.deepEqual(M.suffixCandidates('XC49', catalog, resolved), []);
-  assert.deepEqual(M.suffixCandidates('6608509494G79', catalog, resolved), []);
-  assert.deepEqual(M.suffixCandidates('9494C49', catalog, resolved), []);
+  const exact = M.index([...M.seeds(), {code: 'A9494C49', aliases: ['OTHER']}, {code: 'C49', aliases: []}]);
+  assert.deepEqual(M.suffixCandidates('NEW-A9494C49', exact).map(e => e.code), ['A9494C49', '9494C49']);
+  assert.equal(M.resolvePart('NEW-A9494C49', exact), undefined);
+  assert.deepEqual(M.suffixCandidates('X3264', exact).map(e => e.code), ['3264']);
+  for (const code of ['X32649', 'XC49', 'XOTHER', '6608509494G79', '9494C49']) assert.deepEqual(M.suffixCandidates(code, exact), []);
+});
+
+test('only unique built-in supplier tails resolve automatically, exact IDs and aliases win', () => {
+  const exact = M.index(M.seeds());
+  for (const code of ['3005BD7', '2823E69', '0094BD7']) {
+    assert.equal(M.resolvePart(`660876${code}`, exact)?.code, code);
+    assert.equal(M.resolvePart(code, exact)?.code, code);
+    assert.equal(exact.has(`660876${code}`), false, 'auto-matching does not write aliases');
+  }
+  for (const code of ['660876094BD7', '6608760094E69', '6608763005BD7Z', '6608763264', '6608769494C49']) assert.equal(M.resolvePart(code, exact), undefined);
+  const ambiguous = [...M.seeds(), {code: '5BD7', aliases: ['MANUAL3005BD7']}, {code: 'FULL3005BD7', aliases: []}];
+  const withCustom = M.index(ambiguous);
+  assert.deepEqual(M.suffixCandidates('PREFIX3005BD7', withCustom).map(e => e.code), ['3005BD7', '5BD7']);
+  assert.equal(M.resolvePart('PREFIX3005BD7', withCustom), undefined);
+  assert.equal(M.resolvePart('MANUAL3005BD7', withCustom)?.code, '5BD7');
+  assert.equal(M.resolvePart('FULL3005BD7', withCustom)?.code, 'FULL3005BD7');
 });

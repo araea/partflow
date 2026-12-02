@@ -22,7 +22,20 @@ function mockDialog(w) {
   dialog.close ||= function (v) { if (v !== undefined) this.returnValue = v; this.removeAttribute('open'); this.dispatchEvent(new w.Event('close')); };
 }
 
-test('catalog pairing, alias editing, safe QR conversion and scan progress', async () => {
+test('catalog upgrade and filters, suffix matching, QR conversion and scan progress', async () => {
+  const idb = new IDBFactory();
+  const existing = {code: '3005BD7', note: '物产', aliases: ['EXISTING-3005BD7'], qrText: 'test-supplier-qr'};
+  await new Promise((resolve, reject) => {
+    const req = idb.open('partflow-local', 1);
+    req.onupgradeneeded = () => {
+      const store = req.result.createObjectStore('catalog', {keyPath: 'code'});
+      for (const row of model.seeds().filter(e => e.note === '雾灯')) store.add(row);
+      store.add(existing);
+      store.add({code: 'CUSTOM', note: '自定义', aliases: ['3006BD7'], qrText: null});
+    };
+    req.onsuccess = () => { req.result.close(); resolve(); };
+    req.onerror = reject;
+  });
   const files = {'/index.html': 'text/html', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
   const server = createServer(async (req, res) => {
     if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
@@ -30,7 +43,6 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
     res.writeHead(200, {'Content-Type': `${files[req.url]}; charset=utf-8`}).end(buf);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const idb = new IDBFactory();
   const errors = [];
   const vc = new VirtualConsole(); vc.on('jsdomError', e => errors.push(e));
   let clipboard = '';
@@ -50,8 +62,28 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
   const clickText = (node, text) => [...node.querySelectorAll('button')].find(btn => btn.textContent === text).click();
   try {
     await until(() => typeof w.partFlowBack === 'function' && w.SortQR);
-    nav('library'); await until(() => d.querySelectorAll('.catalog-row').length === 20);
-    byId('search').value = '6608509494I66'; byId('search').dispatchEvent(new w.Event('input'));
+    const rows = () => [...d.querySelectorAll('.catalog-row')].map(row => row.dataset.code);
+    const filter = scope => byId('catalog-filters').querySelector(`[data-scope="${scope}"]`);
+    const search = value => { byId('search').value = value; byId('search').dispatchEvent(new w.Event('input')); };
+    nav('library'); await until(() => rows().length === 100);
+    assert.equal(byId('catalog-count').textContent, '显示 100 条 · 1 条已配码');
+    assert.ok(!rows().includes('3006BD7'), 'upgrade must not shadow an existing alias');
+    filter('物产').click(); filter('乔路铭').click();
+    assert.equal(rows().length, 79);
+    assert.equal(filter('雾灯').getAttribute('aria-pressed'), 'false');
+    assert.equal(filter('物产').getAttribute('aria-pressed'), 'true');
+    assert.equal(filter('乔路铭').getAttribute('aria-pressed'), 'true');
+    search('6608762823E69');
+    assert.deepEqual(rows(), ['2823E69']);
+    search('右前 非P 红');
+    assert.deepEqual(rows(), ['3005E69', '2831E69']);
+    search('不存在');
+    clickText(byId('catalog'), '重置搜索和筛选');
+    assert.equal(rows().length, 100);
+    assert.equal(filter('').getAttribute('aria-pressed'), 'true');
+    filter('雾灯').click();
+    assert.equal(rows().length, 20);
+    search('6608509494I66');
     assert.deepEqual([...d.querySelectorAll('.catalog-pair .catalog-row')].map(b => [b.dataset.code, b.querySelector('.catalog-side').textContent]),
       [['9494I66', '左'], ['9493I66', '右']]);
     d.querySelector('[data-code="9494I66"]').click(); assert.equal(byId('edit-code').value, '9494I66');
@@ -76,6 +108,18 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
     clipboard = ' '; byId('paste').click();
     await until(() => byId('notice').textContent.includes('没有可用文本'));
     assert.equal(byId('draft').value, '初始草稿');
+    byId('draft').value = 'SORTQR/1\nRANGE 1-2\n6608763005BD7 | 1 | 1\n6608762823E69 | 1 | 2'; byId('validate').click();
+    const waiting = byId('active-job').querySelector('[data-pending-code="2823E69"]');
+    assert.match(waiting.textContent, /乔路铭.*尾号匹配.*6608762823E69.*添加二维码/);
+    assert.match(byId('active-job').textContent, /缺码 1 个/);
+    waiting.click();
+    assert.equal(byId('edit-code').value, '2823E69'); assert.equal(byId('edit-aliases').value, '');
+    byId('edit-close').click();
+    byId('draft').value = 'SORTQR/1\nRANGE 1-1\n6608763005BD7 | 1 | 1'; byId('validate').click();
+    clickText(byId('active-job'), '开始扫码'); byId('confirm-dialog').close('ok');
+    await until(() => !byId('page-scan').hidden);
+    assert.equal(new URL(byId('scan-content').querySelector('img').src).searchParams.get('text'), existing.qrText);
+    assert.equal(w.partFlowBack(), true);
     byId('sample').click(); byId('validate').click();
     assert.equal(byId('draft').value, model.SAMPLE);
     assert.equal(d.querySelectorAll('.pending-line').length, 8);
@@ -110,6 +154,8 @@ test('catalog pairing, alias editing, safe QR conversion and scan progress', asy
       const t = db.transaction('catalog', 'readwrite');
       const persistedAlias = t.objectStore('catalog').get('9494C49');
       persistedAlias.onsuccess = () => assert.deepEqual(persistedAlias.result.aliases, ['NEW9494C49']);
+      const preservedVendor = t.objectStore('catalog').get(existing.code);
+      preservedVendor.onsuccess = () => assert.deepEqual(preservedVendor.result, existing);
       t.objectStore('catalog').put({code: 'DEMO', aliases: ['DEMO-FULL'], note: '', image: new Blob(['fixture']), thumb: null});
       t.oncomplete = resolve; t.onerror = reject;
     });

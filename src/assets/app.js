@@ -50,14 +50,26 @@
   let db;
   function openDb() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open('partflow-local', 1);
-      req.onupgradeneeded = () => {
-        const store = req.result.createObjectStore('catalog', {keyPath: 'code'});
-        for (const seed of M.seeds()) store.add(seed);
+      const req = indexedDB.open('partflow-local', 2);
+      req.onupgradeneeded = ({oldVersion}) => {
+        if (oldVersion === 0) {
+          const store = req.result.createObjectStore('catalog', {keyPath: 'code'});
+          for (const seed of M.seeds()) store.add(seed);
+        } else {
+          const store = req.transaction.objectStore('catalog');
+          const all = store.getAll();
+          all.onsuccess = () => {
+            const existing = M.index(all.result);
+            for (const seed of M.vendorSeeds()) if (!existing.has(seed.code)) store.add(seed);
+          };
+        }
       };
       req.onblocked = () => reject(new Error('请先关闭其他顺码窗口。'));
       req.onerror = () => reject(req.error);
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        req.result.onversionchange = () => req.result.close();
+        resolve(req.result);
+      };
     });
   }
   function tx(mode, apply) {
@@ -72,6 +84,7 @@
     });
   }
   let catalog = new Map(), lookup = new Map(), loaded = false;
+  const resolvePart = code => M.resolvePart(code, lookup);
   function setCatalog(entries) {
     lookup = M.index(entries); catalog = new Map(entries.map(e => [e.code, e])); render();
   }
@@ -272,14 +285,14 @@
   function missingItems() {
     const list = new Map();
     if (loaded && job) for (const item of job.items) {
-      const entry = lookup.get(item.code);
-      if (!hasQr(entry)) list.set(entry?.code || item.code, {source: item.code, entry});
+      const entry = resolvePart(item.code);
+      const key = entry?.code || item.code;
+      if (!hasQr(entry) && !list.has(key)) list.set(key, {source: item.code, entry});
     }
     return list;
   }
-  function jobStatus(code) {
+  function jobStatus(entry) {
     if (!loaded) return '读取中';
-    const entry = lookup.get(code);
     return !entry ? '未关联' : hasQr(entry) ? '已配码' : '待配码';
   }
   function renderJob() {
@@ -317,10 +330,11 @@
     } else if (pending.size) {
       const group = make('div', 'pending-list');
       for (const [key, {source, entry}] of pending) {
-        const candidates = entry ? [] : M.suffixCandidates(source, catalog, lookup);
+        const candidates = entry ? [] : M.suffixCandidates(source, lookup);
         const b = make('button', 'pending-line'); b.type = 'button'; b.dataset.pendingCode = key;
         const details = make('div'); details.append(make('strong', 'mono', key));
-        if (source !== key) details.append(make('div', 'tiny mono', source));
+        if (entry?.note) details.append(make('div', 'tiny', entry.note));
+        if (source !== key) details.append(make('div', 'tiny mono', `${lookup.has(source) ? '' : '尾号匹配 · '}${source}`));
         if (candidates.length) details.append(make('div', 'tiny', `找到 ${candidates.length} 个候选短号`));
         const action = entry ? '添加二维码' : candidates.length ? '查看尾号建议' : '新增料号';
         b.append(details, make('span', 'btn-label', action));
@@ -338,10 +352,10 @@
       if (!details.open || details.querySelector('ol')) return;
       const list = make('ol', 'seq-list'); list.tabIndex = 0; list.setAttribute('aria-label', '按料车地址升序排列的清单');
       for (const {slot, code} of job.items) {
-        const entry = lookup.get(code);
+        const entry = resolvePart(code);
         const line = make('li'); const label = make('div', 'mono', entry?.code || code);
-        if (entry && entry.code !== code) label.append(make('div', 'tiny', code));
-        line.append(make('span', 'seq-slot mono', String(slot)), label, make('span', 'tiny', jobStatus(code))); list.append(line);
+        if (entry && entry.code !== code) label.append(make('div', 'tiny', `${lookup.has(code) ? '' : '尾号匹配 · '}${code}`));
+        line.append(make('span', 'seq-slot mono', String(slot)), label, make('span', 'tiny', jobStatus(entry))); list.append(line);
       }
       details.append(list);
     });
@@ -360,7 +374,7 @@
   async function startScan() {
     if (!loaded || !job || (!isComplete() && missingItems().size)) return;
     const needsSerialConsent = !isComplete() && preferences.autoSerial !== false && !read('partflow-serial-authorized', false)
-      && job.items.slice(cursor).some(item => M.serialTemplate(lookup.get(item.code)?.qrText));
+      && job.items.slice(cursor).some(item => M.serialTemplate(resolvePart(item.code)?.qrText));
     if (needsSerialConsent) {
       if (!await ask('确认允许自动编号？', 'App 只修改日期后的六位序号，生成的码不是逐件从实物读到的。请确认现场允许自行编号；若要求记录实物序列号，请扫实物。可在设置关闭自动编号。', '已确认，开始')) return;
       if (!save('partflow-serial-authorized', true)) return;
@@ -372,47 +386,107 @@
     go('scan');
   }
   let libraryURLs = [];
+  const catalogScopes = new Set();
+  const search = $('search');
+  const scopeButtons = [...$('catalog-filters').querySelectorAll('button')];
   function discardLibraryURLs() { for (const url of libraryURLs) URL.revokeObjectURL(url); libraryURLs = []; }
-  function renderCatalog() {
-    if (page !== 'library') { $('catalog').replaceChildren(); discardLibraryURLs(); return; }
-    const list = $('catalog'); list.replaceChildren(); discardLibraryURLs();
-    $('add-code').disabled = !loaded;
-    const entries = Array.from(catalog.values());
-    const ready = entries.filter(hasQr).length;
-    $('catalog-count').textContent = loaded ? `${ready}/${entries.length} 已配码` : '未就绪';
-    const query = $('search').value.normalize('NFKC').trim().toUpperCase();
-    const found = M.groupCatalog(entries).filter(({rows}) => rows.some(({entry: e}) =>
-      [e.code, e.note.toUpperCase(), ...e.aliases].some(k => k.includes(query))));
-    if (!found.length) {
-      const empty = make('div', 'card empty');
-      empty.append(make('h2', '', !loaded ? '料号库尚未就绪' : query ? '没有匹配的料号' : '料号库还是空的'),
-        make('p', '', !loaded ? '如果长时间未就绪，请重新打开 App。' : query ? '换一个料号、别名或备注试试。' : '先新增料号，再为它选择二维码图片。'));
-      if (loaded && !query) empty.append(button('新增料号', 'primary', () => openEdit(), 'plus'));
-      list.append(empty); return;
-    }
-    const fragment = document.createDocumentFragment();
-    for (const {family, rows} of found) {
-      const group = rows.length === 2 ? make('section', 'catalog-pair') : fragment;
-      if (group !== fragment) group.append(make('h2', 'catalog-pair-title', `${family} · 左右配对`));
-      for (const {entry, side} of rows) {
-        const b = make('button', 'catalog-row'); b.type = 'button'; b.dataset.code = entry.code;
-        const thumb = make('span', 'catalog-thumb'); thumb.setAttribute('aria-hidden', 'true');
-        if (hasQr(entry)) {
-          const img = make('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
-          img.src = qrSource(entry, url => libraryURLs.push(url), true); thumb.append(img);
-        } else thumb.append(icon('image'));
-        const label = make('span', 'catalog-text'); label.append(make('strong', 'mono', entry.code));
-        if (side) label.append(make('span', `catalog-side ${side === '左' ? 'side-left' : 'side-right'}`, side));
-        if (entry.note) label.append(make('span', 'tiny', entry.note));
-        b.append(thumb, label, make('span', `badge ${hasQr(entry) ? 'badge-ok' : 'badge-warn'}`, entry.qrText ? '已配码' : entry.image ? '原图' : '待配码'));
-        b.onclick = () => openEdit(entry); group.append(b);
-      }
-      if (group !== fragment) fragment.append(group);
-    }
-    list.append(fragment);
+  function renderCatalogRow({entry, side}, category) {
+    const b = make('button', 'catalog-row'); b.type = 'button'; b.dataset.code = entry.code;
+    const thumb = make('span', 'catalog-thumb'); thumb.setAttribute('aria-hidden', 'true');
+    const ready = hasQr(entry);
+    if (ready) {
+      const img = make('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+      img.src = qrSource(entry, url => libraryURLs.push(url), true); thumb.append(img);
+    } else thumb.append(icon('image'));
+    const label = make('span', 'catalog-text'); label.append(make('strong', 'mono', entry.code));
+    if (side) label.append(make('span', `catalog-side ${side === '左' ? 'side-left' : 'side-right'}`, side));
+    const detail = M.vendorDetails(entry.code)?.label;
+    if (detail) label.append(make('span', 'tiny', detail));
+    if (entry.note && entry.note !== category) label.append(make('span', 'tiny', entry.note));
+    b.append(thumb, label, make('span', `badge ${ready ? 'badge-ok' : 'badge-warn'}`, entry.qrText ? '已配码' : entry.image ? '原图' : '待配码'));
+    b.onclick = () => openEdit(entry);
+    return b;
   }
-  $('search').oninput = renderCatalog;
-  $('add-code').onclick = () => openEdit();
+  function renderCatalogSection(category, groups, count) {
+    const section = make('section', 'catalog-section');
+    const heading = make('h2', '', category || '其他备注'); heading.id = `catalog-section-${M.categories.indexOf(category) + 1}`;
+    section.setAttribute('aria-labelledby', heading.id);
+    const header = make('header', 'catalog-section-head');
+    header.append(heading, make('span', 'badge', `${count} 条`)); section.append(header);
+    const rows = make('div', 'catalog-grid');
+    let variant;
+    for (const group of groups) {
+      const detail = M.vendorDetails(group.rows[0].entry.code);
+      if (detail && detail.vendor === category && detail.variant !== variant) {
+        variant = detail.variant; rows.append(make('h3', 'catalog-variant', variant));
+      }
+      if (group.rows.length === 2) {
+        const pair = make('div', 'catalog-pair');
+        pair.append(make('h3', 'catalog-pair-title', `${group.family} · 左右配对`), ...group.rows.map(row => renderCatalogRow(row, category)));
+        rows.append(pair);
+      } else rows.append(renderCatalogRow(group.rows[0], category));
+    }
+    section.append(rows);
+    return section;
+  }
+  function renderCatalog() {
+    const list = $('catalog'); list.replaceChildren(); discardLibraryURLs();
+    if (page !== 'library') return;
+    $('add-code').disabled = !loaded;
+    $('clear-search').hidden = !search.value;
+    const selected = M.categories.filter(category => catalogScopes.has(category));
+    for (const b of scopeButtons) b.setAttribute('aria-pressed', String(b.dataset.scope ? catalogScopes.has(b.dataset.scope) : !selected.length));
+    const query = M.codeOf(search.value);
+    const words = query.split(/\s+/);
+    const match = M.codePattern.test(query) ? resolvePart(query) : null;
+    const sections = new Map();
+    for (const entry of catalog.values()) {
+      const category = M.catalogCategory(entry.note, selected.length ? selected : undefined);
+      if (selected.length && !category) continue;
+      if (!sections.has(category)) sections.set(category, []);
+      sections.get(category).push(entry);
+    }
+    let total = 0, ready = 0;
+    for (const category of [...M.categories, undefined]) {
+      const groups = M.groupCatalog(sections.get(category) || []).filter(({rows}) => rows.some(({entry}) => {
+        const details = M.vendorDetails(entry.code);
+        const text = M.codeOf([entry.code, ...entry.aliases, entry.note, details?.label, details?.variant].join(' '));
+        return entry === match || words.every(word => text.includes(word));
+      }));
+      if (!groups.length) continue;
+      const order = ({rows}) => {
+        const detail = M.vendorDetails(rows[0].entry.code);
+        return detail && detail.vendor === category ? detail.order : Number.MAX_SAFE_INTEGER;
+      };
+      groups.sort((a, b) => order(a) - order(b));
+      const visible = groups.flatMap(group => group.rows);
+      total += visible.length; ready += visible.filter(row => hasQr(row.entry)).length;
+      list.append(renderCatalogSection(category, groups, visible.length));
+    }
+    $('catalog-count').textContent = loaded ? `显示 ${total} 条 · ${ready} 条已配码` : '料号库未就绪';
+    if (total) return;
+    const narrowed = Boolean(query || selected.length);
+    const empty = make('div', 'card empty catalog-empty');
+    empty.append(make('h2', '', !loaded ? '料号库尚未就绪' : narrowed ? '没有匹配的料号' : '料号库还是空的'),
+      make('p', '', !loaded ? '如果长时间未就绪，请重新打开 App。' : narrowed ? '试试少输几个字，或查看全部备注。' : '先新增料号，二维码可以稍后补。'));
+    if (loaded && narrowed) empty.append(button('重置搜索和筛选', 'tonal', () => {
+      search.value = ''; catalogScopes.clear(); renderCatalog(); scopeButtons[0].focus();
+    }));
+    list.append(empty);
+  }
+  search.oninput = renderCatalog;
+  $('clear-search').onclick = () => { search.value = ''; renderCatalog(); search.focus(); };
+  for (const b of scopeButtons) b.onclick = () => {
+    const {scope} = b.dataset;
+    if (!scope) catalogScopes.clear();
+    else if (!catalogScopes.delete(scope)) catalogScopes.add(scope);
+    renderCatalog();
+  };
+  $('add-code').onclick = () => openEdit(undefined, '', catalogScopes.size === 1 ? [...catalogScopes][0] : '');
+  function focusCatalog(code) {
+    const row = [...$('catalog').querySelectorAll('[data-code]')].find(b => b.dataset.code === code);
+    (row || $('catalog-filters').querySelector('[aria-pressed="true"]') || $('add-code')).focus();
+  }
   let scanURL;
   function releaseScan() {
     scanHasCode = false;
@@ -452,7 +526,7 @@
       card.append(actions); root.append(card); $('scan-announcement').textContent = `已手动确认全部 ${total} 件。`;
       return;
     }
-    const item = job.items[cursor]; const entry = lookup.get(item.code);
+    const item = job.items[cursor]; const entry = resolvePart(item.code);
     const top = make('div', 'scan-top'); const slot = make('div'); const label = make('div', 'scan-id');
     slot.append(make('span', 'overline', '料车地址'), make('strong', 'scan-slot', `${item.slot}`));
     label.append(make('span', 'overline', `第 ${cursor + 1} / ${total} 件`), make('strong', 'mono', entry?.code || item.code));
@@ -488,7 +562,7 @@
     }, 'check');
     advance.id = 'advance'; advance.disabled = true;
     const next = job.items[cursor + 1];
-    panel.append(advance, make('p', 'hint scan-next', next ? `下一地址 ${next.slot} · ${lookup.get(next.code)?.code || next.code}` : '最后一件 · 听到扫码枪确认后再完成'));
+    panel.append(advance, make('p', 'hint scan-next', next ? `下一地址 ${next.slot} · ${resolvePart(next.code)?.code || next.code}` : '最后一件 · 听到扫码枪确认后再完成'));
     img.addEventListener('load', () => {
       if (gen !== scanGeneration) return;
       advance.disabled = false;
@@ -518,8 +592,8 @@
     for (const b of matchDialog.querySelectorAll('button')) b.disabled = value;
   }
   function openMatch(source) {
-    if (!loaded || matchDialog.open || catalogBusy) return;
-    const candidates = M.suffixCandidates(source, catalog, lookup);
+    if (!loaded || matchDialog.open || catalogBusy || resolvePart(source)) return;
+    const candidates = M.suffixCandidates(source, lookup);
     if (!candidates.length) return;
     matchSource = source;
     $('match-source').textContent = source;
@@ -539,7 +613,7 @@
     let saved = false;
     try {
       const entry = catalog.get(target);
-      if (!entry || !M.suffixCandidates(source, catalog, lookup).includes(entry)) throw new Error('可匹配料号已变化，请关闭后重新查看建议。');
+      if (!entry || resolvePart(source) || !M.suffixCandidates(source, lookup).includes(entry)) throw new Error('可匹配料号已变化，请关闭后重新查看建议。');
       if (!await ask('确认关联这两个料号？', `${source} → ${target}。以后清单上的这个完整料号会使用该短号的二维码。请确认两者对应的是同一物料。`, '确认关联')) return;
       const next = makeEntry(entry.code, entry.note, [...entry.aliases, source], entry.qrText ?? null, entry);
       const entries = [...catalog.values()].map(e => e.code === target ? next : e);
@@ -590,12 +664,12 @@
     $('save-code').disabled = editBusy || imageBusy || !previewReady;
     $('edit-qr-status').textContent = imageBusy ? '正在读取并识别二维码…' : '';
   }
-  function openEdit(entry, suggest = '') {
+  function openEdit(entry, suggest = '', note = '') {
     if (!loaded || editDialog.open || catalogBusy) return;
     editEntry = entry; editQrText = null;
     $('edit-title').textContent = entry ? '编辑料号' : '新增料号';
     $('edit-code').value = entry?.code || suggest;
-    $('edit-note').value = entry?.note || '';
+    $('edit-note').value = entry?.note ?? note;
     $('edit-aliases').value = entry?.aliases.join(', ') || '';
     $('delete-code').hidden = !entry;
     fieldError(''); previewEdit(); editDialog.showModal();
@@ -660,7 +734,7 @@
   }
   function orderImpact(nextIndex) {
     return cursor > 0 && job?.items.some(({code}) => {
-      const before = lookup.get(code); const after = nextIndex.get(code);
+      const before = resolvePart(code); const after = M.resolvePart(code, nextIndex);
       if (before?.code !== after?.code || before?.image !== after?.image) return true;
       if ((before?.qrText ?? null) === (after?.qrText ?? null)) return false;
       // Replacing a label with another box of the same part and vendor does not change list progress.
@@ -691,7 +765,8 @@
       if (index < 0) entries.push(entry); else entries[index] = entry;
       if (await commitCatalog(entries, s => { if (oldCode && oldCode !== entry.code) s.delete(oldCode); s.put(entry); })) {
         editDialog.close(); tell(hasQr(entry) ? '已保存料号和二维码。' : '已保存料号，稍后可添加二维码。');
-        (page === 'queue' ? $('job-heading') : $('search'))?.focus({preventScroll: true});
+        if (page === 'library') focusCatalog(entry.code);
+        else $('job-heading')?.focus({preventScroll: true});
       }
     } catch (err) { fieldError(err.message); }
     finally { editBusy = false; editLock(); }
@@ -704,7 +779,8 @@
       const code = editEntry.code;
       if (await commitCatalog([...catalog.values()].filter(e => e.code !== code), s => s.delete(code))) {
         editDialog.close(); tell('已删除料号。');
-        (page === 'queue' ? $('job-heading') : $('search'))?.focus({preventScroll: true});
+        if (page === 'library') focusCatalog();
+        else $('job-heading')?.focus({preventScroll: true});
       }
     } catch (err) { fieldError(err.message); }
     finally { editBusy = false; editLock(); }

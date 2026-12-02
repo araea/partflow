@@ -4,11 +4,11 @@
 
 Android 13+ 离线应用。可从 [GitHub Releases](https://github.com/araea/partflow/releases) 下载 `PartFlow.apk`。在「料号库」为已有料号选择二维码照片，或者新增料号。App 在手机上读取二维码原文，显示重建的黑白二维码供核对；点保存后只保存原文，不保存新选照片或相册路径，删原照后仍能扫码。建议用只含一个码、四周留白的清晰照片。
 
-20 个雾灯短料号均已预置。料号库将同系列 `9494xxx`（左）和 `9493xxx`（右）放在一起，包括前缀一致的完整料号；搜索一侧时也会显示同组另一侧。左右件仍是独立料号、独立二维码。
+预置 20 个雾灯短料号，以及物产、乔路铭各 40 个 7 位短料号：普通色用 `BD7`（黑）、`E69`（红）、`K48`（棕），杠P 只有 `BD7`。二维码留空，可按需补录。料号库可以按备注多选筛选（例如同时选物产、乔路铭），再搜索料号、别名、备注或部位。同系列雾灯 `9494xxx`（左）和 `9493xxx`（右）放在一起；搜索一侧时也会显示同组另一侧。左右件仍是独立料号、独立二维码。
 
-样单已核实的 8 个完整料号已设为别名，其余可在清单中使用「查看尾号建议」，核对后确认关联。App 只把尾号相同（短号至少 4 个字符）的库内料号列为候选，哪怕只有一项也不会自动使用。确认后完整料号作为别名保存，以后精确匹配。App 不会仅凭料号生成二维码，也不收集扫描枪输出。
+清单优先用精确料号或别名。否则，如果只有一个尾号候选且是预置的物产或乔路铭 7 位短号（如 `3005BD7`、`2823E69`），就自动关联；不同供应商可在同一张清单中匹配。多个尾号候选，或尾号属于其他料号（含雾灯），仍需「查看尾号建议」并核对后确认。已核实的 8 个样单完整料号保留为精确别名。自动匹配不会写入别名，也不会生成二维码。
 
-**旧版升级**：直接覆盖安装，不要先卸载。原来保存的码图仍可用于扫码，也会保留在备份中。想转换时，打开对应料号，点「识别已存原图」；识别成功并核对后点保存，才会用文本替换这张旧图。识别失败或关闭编辑均不会替换。新版可导入旧版 JSON 备份。
+**旧版升级**：直接覆盖安装，不要先卸载。升级会补入新短料号，但不会覆盖本机已有的料号或别名。原来保存的码图仍可用于扫码，也会保留在备份中。想转换时，打开对应料号，点「识别已存原图」；识别成功并核对后点保存，才会用文本替换这张旧图。识别失败或关闭编辑均不会替换。新版可导入旧版 JSON 备份。
 
 1. 进入「设置 → 复制提示词」，把提示词和排序单「零件汇总」区域照片一起发给可看图的 AI。发送前可裁掉上表、VIN 和不相关信息。
 2. 首页可直接编辑清单文本，也可点「粘贴清单」或「粘贴替换」。清空、替换或载入样例后，可在输入框下方撤销并恢复上次输入。编辑草稿不会影响已校验的清单或进度。对照原单后点「校验清单」；App 只能检查文本内部一致性，不能证明 OCR 无误。「载入样例」可试用照片转录结果（地址 1–48）。
@@ -40,7 +40,7 @@ RANGE 1-4
 
 ## 项目与构建
 
-本地 WebView + HTML/CSS/JS UI。Android 使用系统照片选择器、ImageDecoder 和 [ZXing](https://github.com/zxing/zxing) 在后台解析二维码；IndexedDB 保存原文（旧图按需保留），扫码时按原文生成 SVG。localStorage 保存当前任务、进度和偏好。不依赖远程服务。界面参考 Material 3 Expressive 的[视觉层级](https://m3.material.io/foundations/usability/overview)与[按钮组](https://m3.material.io/components/button-groups)、[Apple HIG 的提醒与撤销建议](https://developer.apple.com/design/human-interface-guidelines/alerts) 和 [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/) 的可见焦点、高对比度、回流与触控目标；未做完整无障碍合规审计。重建的二维码带标准白色留白，不跟随深色主题变色。
+本地 WebView + HTML/CSS/JS UI。Android 使用系统照片选择器、ImageDecoder 和 [ZXing](https://github.com/zxing/zxing) 在后台解析二维码；IndexedDB 保存原文（旧图按需保留），扫码时按原文生成 SVG。localStorage 保存当前任务、进度和偏好。不依赖远程服务。料号库采用 Material 3 Expressive 的[筛选芯片](https://m3.material.io/components/chips/guidelines)与形状、色彩分层，参考 [Apple HIG 搜索字段](https://developer.apple.com/design/human-interface-guidelines/search-fields) 和 [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/) 的可见焦点、高对比度、回流与触控目标；未做完整无障碍合规审计。重建的二维码带标准白色留白，不跟随深色主题变色。
 
 - `./build.sh`：用 Android SDK 35、AAPT2、Java 17+ 和 D8 生成并校验签名的 APK。Termux 默认用 `$HOME/android/sdk`。首次构建下载并校验固定版本的 ZXing Core JAR，后续可复用缓存。需保留 `$HOME/.local/share/partflow/` 的签名密钥和密码文件以便后续更新；不要与 APK 一起分发它们。
 - `node --test test/model.test.js`：纯逻辑测试。

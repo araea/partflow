@@ -64,8 +64,21 @@
         </div>
       </section>
       <section id="page-library" class="page" aria-labelledby="library-title" hidden>
-        <div class="subhero"><div class="step-tag"><span>02</span> 本机资料</div><div class="subhero-row"><div><h1 id="library-title" tabindex="-1">料号库</h1><p>从照片离线识别二维码，保存后不依赖原照。</p></div><button class="btn primary" id="add-code" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新增料号</button></div></div>
-        <div class="library-tools"><div class="search-field"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><label class="sr-only" for="search">搜索料号或备注</label><input type="search" id="search" placeholder="搜索料号或备注" spellcheck="false" autocomplete="off"></div><span id="catalog-count" class="badge"></span></div>
+        <header class="subhero library-hero">
+          <div class="subhero-row"><div><span class="overline">本机资料</span><h1 id="library-title" tabindex="-1">料号库</h1></div><button class="btn" id="add-code" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新增料号</button></div>
+          <p>查找料号，随时从照片补齐二维码。</p>
+        </header>
+        <div class="library-tools" role="search" aria-label="查找料号">
+          <div class="search-field"><svg class="icon search-symbol" aria-hidden="true"><use href="#i-search"/></svg><label class="sr-only" for="search">搜索料号、别名或备注</label><input type="search" id="search" placeholder="搜索料号、别名或备注" spellcheck="false" autocapitalize="off" autocomplete="off"><button id="clear-search" class="btn icon-btn text" type="button" aria-label="清除搜索" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+          <div class="filter-head"><span id="filter-label">按备注筛选</span><span class="hint">可多选</span></div>
+          <div id="catalog-filters" class="catalog-filters" role="group" aria-labelledby="filter-label">
+            <button class="filter-chip" data-scope="" type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>全部</button>
+            <button class="filter-chip" data-scope="雾灯" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>雾灯</button>
+            <button class="filter-chip" data-scope="物产" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>物产</button>
+            <button class="filter-chip" data-scope="乔路铭" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>乔路铭</button>
+          </div>
+        </div>
+        <p id="catalog-count" class="catalog-count" role="status" aria-atomic="true"></p>
         <div id="catalog" class="catalog"></div>
       </section>
       <section id="page-settings" class="page" aria-labelledby="settings-title" hidden>
@@ -75,7 +88,7 @@
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>扫码显示</h2><p id="boost-help">显示二维码时保持屏幕常亮。扫完、退出扫码或切到后台后，会恢复系统亮度。</p><label class="toggle-row" for="boost"><span>扫码时提高屏幕亮度</span><input type="checkbox" id="boost" role="switch" aria-describedby="boost-help" checked></label></div></section>
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>二维码序号</h2><p id="auto-serial-help">对支持的二维码，只变更日期后的六位序号。确认已扫后，料号库会保留刚确认的码。开关仅影响尚未分配的件；若现场要求记录实物序列号，请扫实物。</p><label class="toggle-row" for="auto-serial"><span>自动编号</span><input type="checkbox" id="auto-serial" role="switch" aria-describedby="auto-serial-help" checked></label></div></section>
         <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用固定二维码替代。</p></aside>
-        <p class="version">顺码 1.3.0 <span>／</span> 料号、二维码和清单仅存本机</p>
+        <p class="version">顺码 1.5.0 <span>／</span> 料号、二维码和清单仅存本机</p>
       </section>
       <section id="page-scan" class="page scan-page" aria-labelledby="scan-title" hidden>
         <header class="scan-bar"><button type="button" class="btn tonal" id="exit-scan"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>清单</button><h1 id="scan-title" tabindex="-1">扫码模式</h1><button type="button" class="btn text" id="undo">回退</button></header>

@@ -50,12 +50,45 @@ RANGE 1-48
 6608509493K34 | 8 | 7,23,27,29,33,39,43,45
 6608509494K34 | 8 | 8,24,28,30,34,40,44,46
 6608509494J16 | 2 | 9,13`;
-  const SEED_CODES = `9494I66 9493I66 9494K34 9493K34 9494G79 9493G79 9494C49 9493C49 9494E62 9493E62 9494C34 9493C34 9494J16 9493J16 9494GC4 9493GC4 3261 3262 3263 3264`.split(' ');
+  const FOG_CODES = `9494I66 9493I66 9494K34 9493K34 9494G79 9493G79 9494C49 9493C49 9494E62 9493E62 9494C34 9493C34 9494J16 9493J16 9494GC4 9493GC4 3261 3262 3263 3264`.split(' ');
   const knownAliases = new Map(SAMPLE.split('\n').slice(2).map(line => {
     const full = line.split(' | ')[0];
     return [full.slice(6), full];
   }));
-  const seeds = () => SEED_CODES.map(code => ({code, note: '雾灯', aliases: knownAliases.has(code) ? [knownAliases.get(code)] : [], qrText: null}));
+  const fogSeeds = () => FOG_CODES.map(code => ({code, note: '雾灯', aliases: knownAliases.has(code) ? [knownAliases.get(code)] : [], qrText: null}));
+  const vendors = ['物产', '乔路铭'];
+  const categories = ['雾灯', ...vendors];
+  const positions = ['右后', '左后', '右前', '左前'];
+  const colors = [['BD7', '黑'], ['E69', '红'], ['K48', '棕']];
+  // Keep the four digits as strings: leading zeroes are part of the tail.
+  const vendorParts = new Map();
+  for (const [variant, palette, parts] of [
+    ['普通色', colors, [
+      ['轮眉后段', '3006/2827 3007/2828'],
+      ['轮眉前段（非P）', '3008/2829 3009/2830 3005/2831 3004/2832'],
+      ['门下', '2493/2823 2494/2824 2495/2825 2496/2826']
+    ]],
+    ['杠P · 仅黑色', colors.slice(0, 1), [
+      ['轮眉后段', '0425/3879 0426/3877'],
+      ['轮眉前段', '0424/3880 0427/3878 0092/3882 0094/3881'],
+      ['门下', '6819/3873 6821/3874 6824/3875 6832/3876']
+    ]]
+  ]) {
+    for (const [part, pairs] of parts) pairs.split(' ').forEach((pair, i) => {
+      pair.split('/').forEach((prefix, v) => {
+        for (const [suffix, color] of palette) vendorParts.set(prefix + suffix, {
+          vendor: vendors[v], variant, label: `${part} · ${positions[i]} · ${color}`, order: vendorParts.size
+        });
+      });
+    });
+  }
+  const vendorDetails = code => vendorParts.get(code);
+  const vendorSeeds = () => Array.from(vendorParts, ([code, {vendor}]) => ({code, note: vendor, aliases: [], qrText: null}));
+  const seeds = () => [...fogSeeds(), ...vendorSeeds()];
+  function catalogCategory(note, scopes = categories) {
+    const text = note.normalize('NFKC');
+    return scopes.find(category => text.includes(category));
+  }
   function groupCatalog(entries) {
     const groups = new Map();
     for (const entry of entries) {
@@ -81,15 +114,22 @@ RANGE 1-48
     }
     return map;
   }
-  // Candidates are never a resolution. The caller must save one as an explicit alias.
-  function suffixCandidates(code, catalog, resolved) {
-    if (resolved.has(code)) return [];
+  function suffixCandidates(code, exact) {
+    if (exact.has(code)) return [];
     const result = [];
     for (let start = 1; start <= code.length - 4; start++) {
-      const candidate = catalog.get(code.slice(start));
-      if (candidate) result.push(candidate);
+      const tail = code.slice(start);
+      const candidate = exact.get(tail);
+      if (candidate?.code === tail) result.push(candidate); // Never use an alias as a tail.
     }
     return result;
+  }
+  function resolvePart(code, exact) {
+    const direct = exact.get(code);
+    if (direct) return direct;
+    const candidates = suffixCandidates(code, exact);
+    // Only the supplied four digits + three color characters are trusted for automatic matching.
+    if (candidates.length === 1 && vendorParts.has(candidates[0].code)) return candidates[0];
   }
   const PROMPT = `你是「顺码」App 的排序单转录助手。只读取我照片中下方标题为「零件汇总」的表格。忽略上方「零件信息」表及其「序号」列，忽略页眉、VIN 和其他信息。
 
@@ -149,7 +189,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, groupCatalog, index, suffixCandidates, validQrText, serialTemplate, issueSerial, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, validQrText, serialTemplate, issueSerial, MAX_TEXT, MAX_IMAGE, MAX_BACKUP};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);
