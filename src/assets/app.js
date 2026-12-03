@@ -93,21 +93,7 @@
   }
   let catalog = new Map(), lookup = new Map(), loaded = false, promptText = M.ocrPrompt([]);
   const resolvePart = code => M.resolvePart(code, lookup);
-  // Correct a bundled template's part field from the full part number in a checked list.
-  function templateLinks(items) {
-    const groups = new Map();
-    for (const {code} of items) {
-      const entry = resolvePart(code);
-      if (!entry?.templateQr || !entry.qrText || code.length <= entry.code.length || !code.endsWith(entry.code)) continue;
-      const qrText = M.replacePart(entry.qrText, entry.code, code);
-      if (!qrText) continue;
-      const group = groups.get(entry.code) ?? {entry, codes: new Set(), qrText};
-      group.codes.add(code); groups.set(entry.code, group);
-    }
-    // Two different full numbers for one short code: leave the placeholder for manual review.
-    return [...groups.values()].filter(group => group.codes.size === 1)
-      .map(({entry, codes, qrText}) => ({entry, fullCode: [...codes][0], qrText}));
-  }
+  const templateLinks = items => M.templateLinks(items, lookup);
   async function saveTemplateLinks(links) {
     const build = addAliases => {
       const merged = new Map(catalog), writes = [];
@@ -337,7 +323,9 @@
       catch (err) { await ask('模板码未自动更新', err.message, '知道了'); }
     }
     persistDraft(); hideErrors(); renderJob(); $('job-heading')?.focus();
-    if (linked) tell(`已自动关联 ${linked} 个完整料号，模板码已更新。`);
+    if (linked) tell(next.companions?.length
+      ? `已更新 ${linked} 个模板码的完整料号前缀，并生成 ${next.companions.length} 张同类单。`
+      : `已更新 ${linked} 个模板码的完整料号前缀。`);
     else if (next.companions?.length) tell(`已生成 ${next.companions.length} 张同类单：${next.companions.map(c => c.direction).join('、')}。`);
     else if (continuing && cursor > 0) tell('扫码顺序相同，已保留进度。若是在处理新的一单，请先重置进度。');
   };

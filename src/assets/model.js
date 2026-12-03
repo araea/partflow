@@ -229,6 +229,38 @@ RANGE 1-48
       positions: info.positions, companions
     };
   }
+  // Keep the full-number prefix and swap only the four-digit direction tail.
+  function relatedPartCodes(code) {
+    const meta = codeMeta(code);
+    if (!meta) return [];
+    const upper = codeOf(code);
+    const prefix = upper.slice(0, upper.length - meta.short.length);
+    const info = partGroups[meta.group];
+    if (!info) return [];
+    return info.positions.map(position => {
+      const short = vendorCode(meta.group, meta.variant, position, meta.vendor, meta.color);
+      return short ? {position, short, code: prefix + short} : null;
+    }).filter(Boolean);
+  }
+  // Correct every still-placeholder template in the same supplier group, not just the current list.
+  function templateLinks(items, exact) {
+    const groups = new Map();
+    const add = (entry, fullCode) => {
+      if (!entry?.templateQr || !entry.qrText) return;
+      const qrText = replacePart(entry.qrText, entry.code, fullCode);
+      if (!qrText) return;
+      const group = groups.get(entry.code) ?? {entry, codes: new Set(), qrText};
+      group.codes.add(fullCode); groups.set(entry.code, group);
+    };
+    for (const {code} of items) {
+      const meta = codeMeta(code);
+      if (!meta || code.length <= meta.short.length) continue;
+      for (const related of relatedPartCodes(code)) add(exact.get(related.short), related.code);
+    }
+    // Two different full numbers for one short code: leave the placeholder for manual review.
+    return [...groups.values()].filter(group => group.codes.size === 1)
+      .map(({entry, codes, qrText}) => ({entry, fullCode: [...codes][0], qrText}));
+  }
   const vendorSeeds = () => Array.from(vendorParts, ([code, {vendor}]) => seedWithLabel(code, vendor));
   const seeds = () => [...fogSeeds(), ...vendorSeeds()];
   const presetTails = new Set([...FOG_CODES, ...vendorParts.keys()]);
@@ -424,7 +456,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, codeMeta, relatedLists, partGroups, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, replacePart, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, codeMeta, relatedLists, relatedPartCodes, templateLinks, partGroups, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, replacePart, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

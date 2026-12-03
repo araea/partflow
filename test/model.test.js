@@ -299,3 +299,48 @@ RANGE 1-2
 UNKNOWN | 1 | 2`);
   assert.match(M.relatedLists(unknown.items, unknown.first, unknown.last).reason, /UNKNOWN/);
 });
+
+test('templateLinks updates every related direction template with the same full prefix', () => {
+  const exact = M.index(M.seeds());
+  const links = M.templateLinks([
+    {slot: 1, code: '6608203006BD7'},
+    {slot: 2, code: '6608390425BD7'}
+  ], exact);
+  assert.deepEqual(links.map(({entry, fullCode}) => [entry.code, fullCode]), [
+    ['3006BD7', '6608203006BD7'],
+    ['3007BD7', '6608203007BD7'],
+    ['0425BD7', '6608390425BD7'],
+    ['0426BD7', '6608390426BD7']
+  ]);
+  assert.match(links[1].qrText, /^P6608203007BD7#/);
+  assert.match(links[3].qrText, /^P6608390426BD7#/);
+});
+
+test('templateLinks works even when the source direction is not a template', () => {
+  const entries = M.seeds().map(entry => entry.code === '3006BD7'
+    ? {...entry, qrText: entry.qrText.replace('P3006BD7', 'P6608203006BD7'), templateQr: false}
+    : entry);
+  const links = M.templateLinks([{slot: 1, code: '6608203006BD7'}], M.index(entries));
+  assert.deepEqual(links.map(({entry, fullCode}) => [entry.code, fullCode]), [
+    ['3007BD7', '6608203007BD7']
+  ]);
+});
+
+test('templateLinks updates all four door directions but leaves finished codes and short-only input alone', () => {
+  const exact = M.index(M.seeds());
+  const links = M.templateLinks([{slot: 1, code: '6608382493BD7'}], exact);
+  assert.deepEqual(links.map(({entry, fullCode}) => [entry.code, fullCode]), [
+    ['2493BD7', '6608382493BD7'],
+    ['2494BD7', '6608382494BD7'],
+    ['2496BD7', '6608382496BD7']
+  ]);
+  assert.deepEqual(M.templateLinks([{slot: 1, code: '3006BD7'}], exact), []);
+});
+
+test('templateLinks refuses conflicting prefixes for the same direction', () => {
+  const exact = M.index(M.seeds());
+  assert.deepEqual(M.templateLinks([
+    {slot: 1, code: '6608203006BD7'},
+    {slot: 2, code: '6608213006BD7'}
+  ], exact), []);
+});
