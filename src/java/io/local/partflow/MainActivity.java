@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
     private static final int MAX_LEGACY_BASE64 = ((8 * 1024 * 1024 + 2) / 3) * 4;
     private static final Map<String, String> ASSETS = Map.of(
         "/index.html", "text/html", "/style.css", "text/css", "/model.js", "text/javascript",
-        "/app.js", "text/javascript", "/mark.svg", "image/svg+xml");
+        "/app.js", "text/javascript", "/theme.js", "text/javascript", "/mark.svg", "image/svg+xml");
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> picker;
@@ -235,10 +235,18 @@ public final class MainActivity extends Activity {
         if (web != null) web.evaluateJavascript("window.partFlowNativeMessage?.(" + JSONObject.quote(text) + ")", null);
     }
 
-    private void applyDark(boolean dark) {
-        int background = Color.parseColor(dark ? "#141710" : "#F5F6EE");
-        root.setBackgroundColor(background);
-        web.setBackgroundColor(background);
+    private void applyDark(boolean dark) { applyDark(dark, dark ? "#141710" : "#F5F6EE"); }
+
+    private void applyDark(boolean dark, String background) {
+        String fallback = dark ? "#141710" : "#F5F6EE";
+        int color;
+        try {
+            color = Color.parseColor(background != null && background.matches("#[0-9A-Fa-f]{6}") ? background : fallback);
+        } catch (IllegalArgumentException e) {
+            color = Color.parseColor(fallback);
+        }
+        root.setBackgroundColor(color);
+        web.setBackgroundColor(color);
         var controller = getWindow().getInsetsController();
         int appearance = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : appearance, appearance);
@@ -324,7 +332,7 @@ public final class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public void setDark(boolean dark) { runOnUiThread(() -> { if (web != null) applyDark(dark); }); }
+        @JavascriptInterface public void setDark(boolean dark, String background) { runOnUiThread(() -> { if (web != null) applyDark(dark, background); }); }
         @JavascriptInterface public void scanMode(boolean on, boolean brighten) {
             runOnUiThread(() -> {
                 if (web == null) return;

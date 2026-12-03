@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#141710" media="(prefers-color-scheme: dark)">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; base-uri 'none'; form-action 'none'; worker-src 'none'">
   <link rel="icon" type="image/svg+xml" href="mark.svg">
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="style.css">
   <script src="model.js" defer></script>
   <script src="app.js" defer></script>
@@ -35,6 +36,8 @@
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
     <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.6"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h2m3 0h2m-7 4h2"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17h1.3a1.9 1.9 0 0 0 1.5-3.1 1.9 1.9 0 0 1 1.5-3.1h1.9a2.3 2.3 0 0 0 2.3-2.3A8.5 8.5 0 0 0 12 3.5Z"/><circle cx="8.2" cy="9.2" r="1.1"/><circle cx="12" cy="7.3" r="1.1"/><circle cx="15.6" cy="9.2" r="1.1"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></symbol>
   </svg>
   <a class="skip" href="#main">跳到主要内容</a>
   <div class="app-shell">
@@ -91,13 +94,44 @@
         <div id="catalog" class="catalog"></div>
       </section>
       <section id="page-settings" class="page" aria-labelledby="settings-title" hidden>
-        <div class="subhero"><div class="step-tag"><span>03</span> 使用与备份</div><h1 id="settings-title" tabindex="-1">设置</h1><p>提示词、备份与扫码偏好。</p></div>
+        <div class="subhero"><div class="step-tag"><span>03</span> 使用与备份</div><h1 id="settings-title" tabindex="-1">设置</h1><p>外观、提示词、备份与扫码偏好。</p></div>
+        <section class="card info-card theme-card">
+          <div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-palette"/></svg></div>
+          <div>
+            <h2>外观与主题</h2>
+            <p>明暗、主题色和字号立即生效，偏好只保存在本机。</p>
+            <div class="theme-block">
+              <div class="theme-label" id="theme-mode-label">明暗</div>
+              <div class="segmented" role="group" aria-labelledby="theme-mode-label" id="theme-mode">
+                <button type="button" class="seg-btn" data-mode="system" aria-pressed="true">系统</button>
+                <button type="button" class="seg-btn" data-mode="light" aria-pressed="false">浅色</button>
+                <button type="button" class="seg-btn" data-mode="dark" aria-pressed="false">深色</button>
+              </div>
+            </div>
+            <fieldset class="theme-block theme-fieldset">
+              <legend class="theme-label">主题色</legend>
+              <div class="palette-row" id="theme-palette">
+                <label class="palette" data-value="olive"><input type="radio" name="theme-palette" value="olive" checked><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>橄榄</span></label>
+                <label class="palette" data-value="mist"><input type="radio" name="theme-palette" value="mist"><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>雾青</span></label>
+                <label class="palette" data-value="indigo"><input type="radio" name="theme-palette" value="indigo"><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>靛蓝</span></label>
+                <label class="palette" data-value="clay"><input type="radio" name="theme-palette" value="clay"><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>陶土</span></label>
+              </div>
+            </fieldset>
+            <div class="theme-block">
+              <div class="theme-label" id="theme-textsize-label">界面字号</div>
+              <div class="segmented" role="group" aria-labelledby="theme-textsize-label" id="theme-textsize">
+                <button type="button" class="seg-btn" data-size="standard" aria-pressed="true">标准</button>
+                <button type="button" class="seg-btn" data-size="large" aria-pressed="false">大</button>
+              </div>
+            </div>
+          </div>
+        </section>
         <section class="card info-card"><div class="info-icon tone-coral"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></div><div><h2>AI 转录提示词</h2><p>把提示词和「零件汇总」照片一起发给 AI，要求保留照片中的完整零件号。</p><button id="copy-prompt" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制提示词</button><details><summary>查看提示词</summary><pre id="prompt-text"></pre></details></div></section>
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></div><div><h2>料号库备份</h2><p>包含料号、别名、备注和二维码（未转换的旧原图也会保留）。不含清单和扫码进度，卸载前请导出。</p><div class="row wrap"><button id="export" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>导出备份</button><button id="pick-backup" class="btn outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>导入备份</button></div><input id="backup-file" type="file" accept=".json,application/json" hidden></div></section>
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>扫码显示</h2><p id="boost-help">显示二维码时保持屏幕常亮。扫完、退出扫码或切到后台后，会恢复系统亮度。</p><label class="toggle-row" for="boost"><span>扫码时提高屏幕亮度</span><input type="checkbox" id="boost" role="switch" aria-describedby="boost-help" checked></label></div></section>
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>二维码序号</h2><p id="auto-serial-help">雾灯只更换日期后的六位序号，物产更换五位；乔路铭保持原样。已确认的码会保留，开关只影响尚未分配的件。若要求记录实物序列号，请扫实物。</p><label class="toggle-row" for="auto-serial"><span>自动编号</span><input type="checkbox" id="auto-serial" role="switch" aria-describedby="auto-serial-help" checked></label></div></section>
         <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用固定二维码替代。</p></aside>
-        <p class="version">顺码 1.10.2 <span>／</span> 料号、二维码和清单仅存本机</p>
+        <p class="version">顺码 1.12.0 <span>／</span> 料号、二维码和清单仅存本机</p>
       </section>
       <section id="page-scan" class="page scan-page" aria-labelledby="scan-title" hidden>
         <header class="scan-bar"><button type="button" class="btn tonal" id="exit-scan"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>清单</button><h1 id="scan-title" tabindex="-1">扫码模式</h1><button type="button" class="btn text" id="undo">回退</button></header>
@@ -216,6 +250,29 @@
       <p class="form-error" id="date-error" role="alert" hidden></p>
       <div class="row sheet-actions date-actions"><button class="btn text" id="date-cancel" type="button">取消</button><button class="btn outline" id="date-reroll" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>重新摇号</button><button class="btn primary" id="date-apply" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span id="date-apply-label">应用新日期</span></button></div>
     </form>
+  </dialog>
+  <dialog id="jump-dialog" aria-labelledby="jump-title" aria-describedby="jump-help">
+    <div class="sheet jump-sheet">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <header class="sheet-header"><div><div class="overline">扫码定位</div><h2 id="jump-title">跳到指定件</h2></div><button class="btn icon-btn tonal" type="button" id="jump-close" aria-label="关闭定位"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <p class="hint jump-help" id="jump-help"></p>
+      <form class="jump-exact" id="jump-form" novalidate>
+        <label class="sr-only" for="jump-input">目标序号</label>
+        <div class="jump-input"><span class="jump-unit" aria-hidden="true">第</span><input type="text" id="jump-input" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="序号" aria-describedby="jump-help jump-input-hint"><span class="jump-unit" aria-hidden="true">件</span></div>
+        <button class="btn primary" type="submit" id="jump-go">跳转<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </form>
+      <p class="hint form-error" id="jump-input-hint" role="alert" hidden></p>
+      <div class="jump-legend" aria-hidden="true">
+        <span class="jump-key"><span class="jump-swatch is-done"></span>已扫</span>
+        <span class="jump-key"><span class="jump-swatch is-current"></span>当前</span>
+        <span class="jump-key"><span class="jump-swatch"></span>未扫</span>
+        <span class="jump-key"><span class="jump-swatch is-issue">!</span>待配码</span>
+      </div>
+      <section class="jump-picker" aria-labelledby="jump-picker-title">
+        <h3 class="sr-only" id="jump-picker-title">按序号选择</h3>
+        <div class="jump-grid" id="jump-grid" role="group" aria-labelledby="jump-picker-title"></div>
+      </section>
+    </div>
   </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <form class="sheet confirm-sheet" method="dialog"><div class="sheet-grip" aria-hidden="true"></div><h2 id="confirm-title"></h2><p id="confirm-message"></p><div class="row confirm-actions"><button class="btn tonal" value="cancel" autofocus>取消</button><button class="btn primary" value="ok" id="confirm-ok">确认</button></div></form>

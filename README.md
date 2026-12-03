@@ -10,6 +10,10 @@ Android 13+ 离线应用。可从 [GitHub Releases](https://github.com/araea/par
 
 **同类连续单**：校验一份物产/乔路铭清单后，如果所有行属于同一部位、同一方向，App 会按供应商到货分组自动生成其余方向的清单。门下生成另外 3 张（右后、左后、右前、左前）；轮眉后段、轮眉前段的后侧或前侧各生成另外 1 张。生成时只替换 4 位方向短号，保留颜色、普通色/杠P、物产/乔路铭、完整料号前缀、`RANGE`、数量和地址；结果会标注「方向 · 部位」，可在当前清单下方切换，扫完一张后直接「扫下一单」。包含无法对应方向的料号、多个部位或多个方向的清单不会生成，避免误扫。
 
+**外观与主题**：设置页可切换「跟随系统／浅色／深色」明暗、「橄榄／雾青／靛蓝／陶土」四种主题色和「标准／大」界面字号。选择立即作用于整个工作台，只保存在本机；重开 App 时 `theme.js` 会在首帧前恢复上次的明暗、配色和字号，不会先闪一下默认主题。每种主题都提供独立的浅色与深色色板，正文、按钮、提示色和状态栏底色一起变化，深色下二维码仍保持白底黑码，方便扫码枪识别。
+
+**扫码定位**：扫码页进度条旁的「跳转」会打开整单序号总览，已扫、当前、未扫、待配码分别用填充色和状态标记区分。点任意序号即可从那一件开始，也可以直接输入序号，长单不必一件件点「已扫」翻过去。中断后重新打开同一张清单，可直接跳到实际要继续的件；向前跳会先确认，并说明跳过的件记为已确认、自动编号不会补发，避免误把没扫的件当已完成。总览支持方向键、Home／End 和读屏，标记当前件并自动滚动到它。
+
 「料号库 → 批量管理」可以按筛选结果全选、逐条勾选并批量删除，或清空整个本机库。清空、删除均需确认，重开不会自动恢复。「恢复内置数据」可添加缺失的内置项并补码，不会覆盖已有的码、别名或备注；清空前若有自定义资料请先导出备份。「批量添加或补码」每行接受一个料号、一条能匹配库中现有料号的标签原文，或 `料号 | 备注 | 二维码原文`，预览计数并确认后一起保存。同名条目只更新所填字段。
 
 **更新生产日期**：料号库顶部的「更新日期」可按整库检查，批量管理里的「更新所选日期」只处理勾选条目。默认只改早于 30 天的日期，新日期随机散布在近 30 天内，每个料号尽量落在不同日期，不会把整库改到同一天；可切换近 7／30／90 天和 30／60／90 天／全部门槛，并点「重新摇号」换一组。预览会逐条列出旧日期、新日期和相对天数，确认后才写入。打开单个料号的「编辑料号」可点「修改生产日期」，用日期选择或「今天／3 天前／7 天前／30 天前」精确指定。更新只替换 `#T` 后的日期：雾灯保持 `YYMMDD`，物产保持 `YYYYMMDD`，乔路铭保持 `YYYY/M/D` 的写法；零件号、序号、供应商、备注、别名和模板码标记都不变。日期改变后会按新日期重新开始对应的自动序号，旧日期的发号记录不会删除。
@@ -18,7 +22,7 @@ Android 13+ 离线应用。可从 [GitHub Releases](https://github.com/araea/par
 
 1. 进入「设置 → 复制提示词」，把提示词和排序单「零件汇总」区域照片一起发给可看图的 AI。发送前可裁掉上表、VIN 和不相关信息。
 2. 首页可直接编辑清单文本，也可点「粘贴清单」或「粘贴替换」。清空、替换或载入样例后，可在输入框下方撤销并恢复上次输入。编辑草稿不会影响已校验的清单或进度。对照原单后点「校验清单」；App 只能检查文本内部一致性，不能证明 OCR 无误。校验物产/乔路铭的单一方向清单后，会在「同类连续单」中自动列出其余方向单，展开可查看或复制原文。「载入样例」可试用照片转录结果（地址 1–48）。
-3. 在「当前清单」先处理未关联的料号，再补齐二维码。没有合适候选时，按完整料号新增，或在料号库手动填写别名。先用现场扫码枪试扫一个屏幕码，确认外部系统录入成功，再点「已扫，下一件」。退出或重开 App 后可「继续扫码」。扫码时默认提高 App 窗口亮度并保持常亮；扫完、退出或切到后台就恢复系统亮度，可在「设置 → 扫码显示」关闭提亮。
+3. 在「当前清单」先处理未关联的料号，再补齐二维码。没有合适候选时，按完整料号新增，或在料号库手动填写别名。先用现场扫码枪试扫一个屏幕码，确认外部系统录入成功，再点「已扫，下一件」。退出或重开 App 后可「继续扫码」；想从中间某一件接着扫，点「跳转」选序号或输入序号。扫码时默认提高 App 窗口亮度并保持常亮；扫完、退出或切到后台就恢复系统亮度，可在「设置 → 扫码显示」关闭提亮。
 4. 扫完后可以直接点「扫下一单：左后 · 门下」继续同类连续单，也可点「录入下一单」处理无关清单。切换同类单会保留自动编号；当前单还没扫完时切换会先确认。App 会清空已录入的上单文本，但保留已提前编辑好的新草稿。「校验新清单」会从第一件开始，即使顺序和上一单相同。如果上单还没扫完，启用不同顺序的清单前会要求确认；校验相同顺序则保留未完成进度，可手动重置。回退和重置都不会撤销外部系统的录入。
 5. 使用「设置 → 导出备份」备份料号库和二维码，可在另一安装内合并导入。卸载、清除应用数据会删除本机库和进度。备份 JSON ≤64 MB。App 不联网；系统选择器可能从云相册取照片，或将备份存到云文件夹，取决于所选位置。
 
@@ -50,9 +54,11 @@ RANGE 1-4
 
 `RANGE` 表示整份清单预期的料车地址区间，不是上方零件信息的序号。每个表格行以 `零件号 | 数量 | 地址1,地址2,...` 表示。地址应完整、唯一，必须和每个料号的原印数量一致。缺失、重复、超范围或 `?` 都会阻止生成队列。二维码必须全部配齐，才可进入扫码模式。
 
+`theme.js` 只是一个首帧前的小脚本：读取本机的明暗、主题色和字号偏好并写到 `<html>` 的 `data-*` 上，不处理其他逻辑，因此不会拖慢启动。
+
 ## 项目与构建
 
-本地 WebView + HTML/CSS/JS UI。App 资源随 APK 更新，WebView 禁用缓存并在启动时清理旧缓存，避免升级后仍执行上一版的 HTML/JS。Android 使用系统照片选择器、ImageDecoder 和 [ZXing](https://github.com/zxing/zxing) 在后台解析二维码；IndexedDB 保存原文（旧图按需保留），扫码时按原文生成 SVG。localStorage 保存当前任务、进度和偏好。不依赖远程服务。料号库采用 Material 3 Expressive 的[筛选芯片](https://m3.material.io/components/chips/guidelines)与形状、色彩分层，参考 [Apple HIG 搜索字段](https://developer.apple.com/design/human-interface-guidelines/search-fields) 和 [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/) 的可见焦点、高对比度、回流与触控目标；二维码编辑使用 Material 3 Expressive 的[动作分组](https://m3.material.io/components/button-groups/overview)，采用 [Apple HIG 文本字段](https://developer.apple.com/design/human-interface-guidelines/text-fields)建议的持久标签，并提供字段错误提示、可见键盘焦点和至少 48 像素高的按钮。批量管理使用 [M3 Expressive 分段列表](https://m3.material.io/components/lists/guidelines)和操作分组，以及 [Apple HIG 的取消／破坏性按钮区分](https://developer.apple.com/design/human-interface-guidelines/buttons)，支持键盘焦点、原生复选框和读屏状态通知。未做完整无障碍合规审计。重建的二维码带标准白色留白，不跟随深色主题变色。
+本地 WebView + HTML/CSS/JS UI。App 资源随 APK 更新，WebView 禁用缓存并在启动时清理旧缓存，避免升级后仍执行上一版的 HTML/JS。Android 使用系统照片选择器、ImageDecoder 和 [ZXing](https://github.com/zxing/zxing) 在后台解析二维码；IndexedDB 保存原文（旧图按需保留），扫码时按原文生成 SVG。localStorage 保存当前任务、进度和偏好。不依赖远程服务。料号库采用 Material 3 Expressive 的[筛选芯片](https://m3.material.io/components/chips/guidelines)与形状、色彩分层，参考 [Apple HIG 搜索字段](https://developer.apple.com/design/human-interface-guidelines/search-fields) 和 [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/) 的可见焦点、高对比度、回流与触控目标；二维码编辑使用 Material 3 Expressive 的[动作分组](https://m3.material.io/components/button-groups/overview)，采用 [Apple HIG 文本字段](https://developer.apple.com/design/human-interface-guidelines/text-fields)建议的持久标签，并提供字段错误提示、可见键盘焦点和至少 48 像素高的按钮。批量管理使用 [M3 Expressive 分段列表](https://m3.material.io/components/lists/guidelines)和操作分组，以及 [Apple HIG 的取消／破坏性按钮区分](https://developer.apple.com/design/human-interface-guidelines/buttons)，支持键盘焦点、原生复选框和读屏状态通知。扫码定位使用 [M3 底部面板](https://m3.material.io/components/bottom-sheets/guidelines)与网格选择：每个序号都是至少 44 像素的触控目标，已扫、当前、未扫、待配码同时用填充和标记区分，方向键、Home／End 在网格内移动焦点，打开时自动聚焦并滚动到当前件。外观设置沿用 [M3 Expressive 分段按钮](https://m3.material.io/components/segmented-buttons/overview)与色彩角色（primary／tonal／surface 等）组织四套浅深色板，检查过正文、按钮和焦点环的对比度；主题色用原生单选控件承载，保留键盘焦点与读屏语义。未做完整无障碍合规审计。重建的二维码带标准白色留白，不跟随深色主题变色。
 
 - `./build.sh`：用 Android SDK 35、AAPT2、Java 17+ 和 D8 生成并校验签名的 APK。Termux 默认用 `$HOME/android/sdk`。首次构建下载并校验固定版本的 ZXing Core JAR，后续可复用缓存。需保留 `$HOME/.local/share/partflow/` 的签名密钥和密码文件以便后续更新；不要与 APK 一起分发它们。
 - `node --test test/model.test.js`：纯逻辑测试。

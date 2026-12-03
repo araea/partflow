@@ -36,7 +36,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     req.onsuccess = () => { req.result.close(); resolve(); };
     req.onerror = reject;
   });
-  const files = {'/index.html': 'text/html', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
+  const files = {'/index.html': 'text/html', '/theme.js': 'text/javascript', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
   const server = createServer(async (req, res) => {
     if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
     const buf = await readFile(join(__dirname, '../src/assets', req.url));
@@ -387,7 +387,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
 
 test('batch and manual production-date updates keep every other label field', async () => {
   const idb = new IDBFactory();
-  const files = {'/index.html': 'text/html', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
+  const files = {'/index.html': 'text/html', '/theme.js': 'text/javascript', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
   const server = createServer(async (req, res) => {
     if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
     const buf = await readFile(join(__dirname, '../src/assets', req.url));
@@ -474,5 +474,200 @@ test('batch and manual production-date updates keep every other label field', as
     assert.deepEqual(errors, []);
   } finally {
     dom.window.close(); server.close();
+  }
+});
+
+test('scan locator sheet jumps forward with consent, backward without, and validates numbers', async () => {
+  const idb = new IDBFactory();
+  const files = {'/index.html': 'text/html', '/theme.js': 'text/javascript', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
+  const server = createServer(async (req, res) => {
+    if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
+    const buf = await readFile(join(__dirname, '../src/assets', req.url));
+    res.writeHead(200, {'Content-Type': `${files[req.url]}; charset=utf-8`}).end(buf);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const errors = [];
+  const vc = new VirtualConsole(); vc.on('jsdomError', e => errors.push(e));
+  let dom;
+  try {
+    dom = await JSDOM.fromURL(`http://127.0.0.1:${server.address().port}/index.html`, {
+      resources: 'usable', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+      beforeParse(w) {
+        Object.assign(w, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
+        w.PartFlowAndroid = {copy() {}, paste: () => '', setDark() {}, scanMode() {}};
+        mockDialog(w);
+        w.URL.createObjectURL = () => 'blob:test-fixture'; w.URL.revokeObjectURL = () => {};
+      }
+    });
+    const w = dom.window, doc = w.document;
+    const get = id => doc.getElementById(id);
+    const clickText = (node, text) => [...node.querySelectorAll('button')].find(btn => btn.textContent === text).click();
+    const savedJob = () => JSON.parse(w.localStorage.getItem('partflow-job'));
+    await until(() => typeof w.partFlowBack === 'function' && w.SortQR);
+    const list = `SORTQR/1\nRANGE 1-12\n6608763005BD7 | 12 | ${Array.from({length: 12}, (_, i) => i + 1).join(',')}`;
+    get('draft').value = list; get('draft').dispatchEvent(new w.Event('input')); get('validate').click();
+    await until(() => get('active-job').textContent.includes('已配齐'));
+    clickText(get('active-job'), '开始扫码');
+    get('confirm-dialog').close('ok');
+    await until(() => !get('page-scan').hidden);
+    const scanQr = () => get('scan-content').querySelector('img');
+    assert.equal(get('scan-content').querySelector('.scan-progress').max, 12);
+    assert.ok(get('scan-content').querySelector('.jump-open'), 'scan page exposes the locator');
+    scanQr().dispatchEvent(new w.Event('load'));
+    get('advance').click();
+    assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '2');
+
+    get('scan-content').querySelector('.jump-open').click();
+    assert.equal(get('jump-dialog').open, true);
+    assert.match(get('jump-help').textContent, /整单 12 件，当前第 2 件/);
+    const cells = () => [...get('jump-grid').querySelectorAll('.jump-cell')];
+    assert.equal(cells().length, 12);
+    assert.equal(cells()[0].className, 'jump-cell is-done');
+    assert.equal(cells()[1].className, 'jump-cell is-current');
+    assert.equal(cells()[2].className, 'jump-cell is-next');
+    assert.equal(cells()[1].getAttribute('aria-current'), 'step');
+    assert.match(cells()[8].getAttribute('aria-label'), /第 9 件，地址 9，料号 3005BD7，未扫/);
+    assert.equal(cells()[1].tabIndex, 0);
+    assert.equal(cells()[2].tabIndex, -1);
+
+    cells()[8].click();
+    assert.equal(get('confirm-dialog').open, true);
+    assert.match(get('confirm-message').textContent, /第 2 至 8 件会记为已确认/);
+    get('confirm-dialog').close('cancel');
+    assert.equal(get('jump-dialog').open, true, 'cancelling the skip keeps the locator open');
+    await until(() => cells()[8].tabIndex === -1);
+    assert.equal(savedJob().cursor, 1, 'cancelled skip keeps the position');
+
+    cells()[8].click();
+    get('confirm-dialog').close('ok');
+    await until(() => !get('jump-dialog').open);
+    assert.equal(savedJob().cursor, 8);
+    assert.equal(savedJob().serials.confirmedThrough, 8);
+    assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '9');
+    assert.equal(get('scan-content').querySelector('.scan-progress').value, 8);
+
+    get('scan-content').querySelector('.jump-open').click();
+    get('jump-input').value = '3';
+    get('jump-form').dispatchEvent(new w.Event('submit', {cancelable: true}));
+    await until(() => !get('jump-dialog').open);
+    assert.equal(get('confirm-dialog').open, false, 'jumping backward asks nothing');
+    assert.equal(savedJob().cursor, 2);
+    assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '3');
+
+    get('scan-content').querySelector('.jump-open').click();
+    get('jump-input').value = '99';
+    get('jump-form').dispatchEvent(new w.Event('submit', {cancelable: true}));
+    assert.equal(get('jump-input').getAttribute('aria-invalid'), 'true');
+    assert.equal(get('jump-input-hint').hidden, false);
+    assert.match(get('jump-input-hint').textContent, /请输入 1–12 之间的序号/);
+    assert.equal(get('jump-dialog').open, true);
+    get('jump-input').value = '10'; get('jump-input').dispatchEvent(new w.Event('input'));
+    assert.equal(get('jump-input-hint').hidden, true);
+    get('jump-form').dispatchEvent(new w.Event('submit', {cancelable: true}));
+    get('confirm-dialog').close('ok');
+    await until(() => get('scan-content').querySelector('.scan-slot').textContent === '10');
+    assert.equal(savedJob().cursor, 9);
+
+    get('scan-content').querySelector('.jump-open').click();
+    const items = cells();
+    items[0].focus();
+    items[0].dispatchEvent(new w.KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true, cancelable: true}));
+    assert.equal(doc.activeElement, items[1], 'arrow keys rove between day cells');
+    assert.equal(items[1].tabIndex, 0);
+    items[1].dispatchEvent(new w.KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, cancelable: true}));
+    assert.equal(doc.activeElement, items[0]);
+    assert.equal(w.partFlowBack(), true);
+    assert.equal(get('jump-dialog').open, false, 'back closes the locator first');
+    assert.equal(w.partFlowBack(), true);
+    assert.equal(get('page-queue').hidden, false);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom?.window.close(); await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('appearance settings apply instantly, persist, and survive a restart', async () => {
+  const idb = new IDBFactory();
+  const files = {'/index.html': 'text/html', '/theme.js': 'text/javascript', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
+  const server = createServer(async (req, res) => {
+    if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
+    const buf = await readFile(join(__dirname, '../src/assets', req.url));
+    res.writeHead(200, {'Content-Type': `${files[req.url]}; charset=utf-8`}).end(buf);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const errors = [];
+  const vc = new VirtualConsole(); vc.on('jsdomError', e => errors.push(e));
+  let dom;
+  const open = async stored => {
+    const screen = [];
+    const page = await JSDOM.fromURL(`http://127.0.0.1:${server.address().port}/index.html`, {
+      resources: 'usable', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+      beforeParse(w) {
+        Object.assign(w, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
+        if (stored) w.localStorage.setItem('partflow-preferences', JSON.stringify(stored));
+        w.PartFlowAndroid = {copy() {}, paste: () => '', setDark(...args) { screen.push(args); }, scanMode() {}};
+        mockDialog(w);
+        w.URL.createObjectURL = () => 'blob:test-fixture'; w.URL.revokeObjectURL = () => {};
+      }
+    });
+    await until(() => typeof page.window.partFlowBack === 'function' && page.window.SortQR);
+    return {page, screen};
+  };
+  try {
+    const {page, screen} = await open({boost: false, themeMode: 'system'});
+    const w = page.window, doc = w.document, root = doc.documentElement;
+    const get = id => doc.getElementById(id);
+    const clickText = (node, text) => [...node.querySelectorAll('button')].find(btn => btn.textContent === text).click();
+    const pressed = id => [...get(id).querySelectorAll('button')].map(b => b.getAttribute('aria-pressed')).join();
+    assert.equal(root.dataset.theme, 'light');
+    assert.equal(root.dataset.palette, 'olive');
+    assert.equal(root.dataset.textsize, 'standard');
+    assert.equal(pressed('theme-mode'), 'true,false,false');
+    assert.equal(pressed('theme-textsize'), 'true,false');
+    assert.deepEqual(screen.at(-1), [false, '#F5F6EE']);
+
+    doc.querySelector('[data-page="settings"]').click();
+    assert.equal(get('page-settings').hidden, false);
+    clickText(get('theme-mode'), '深色');
+    assert.equal(root.dataset.theme, 'dark');
+    assert.equal(pressed('theme-mode'), 'false,false,true');
+    assert.deepEqual(JSON.parse(w.localStorage.getItem('partflow-preferences')), {boost: false, themeMode: 'dark'});
+    assert.deepEqual(screen.at(-1), [true, '#141710']);
+
+    const mist = get('theme-palette').querySelector('input[value="mist"]');
+    mist.checked = true; mist.dispatchEvent(new w.Event('change', {bubbles: true}));
+    assert.equal(root.dataset.palette, 'mist');
+    assert.equal(JSON.parse(w.localStorage.getItem('partflow-preferences')).theme, 'mist');
+    assert.deepEqual(screen.at(-1), [true, '#0F1614'], 'the native window follows the themed paper color');
+    assert.equal(get('theme-palette').querySelectorAll('input:checked').length, 1);
+    assert.equal(get('theme-palette').querySelector('input:checked').value, 'mist');
+
+    clickText(get('theme-textsize'), '大');
+    assert.equal(root.dataset.textsize, 'large');
+    assert.equal(pressed('theme-textsize'), 'false,true');
+    assert.equal(JSON.parse(w.localStorage.getItem('partflow-preferences')).textSize, 'large');
+    assert.deepEqual(errors, []);
+    w.close();
+
+    const restarted = await open({boost: false, themeMode: 'dark', theme: 'mist', textSize: 'large'});
+    const root2 = restarted.page.window.document.documentElement;
+    assert.equal(root2.dataset.theme, 'dark');
+    assert.equal(root2.dataset.palette, 'mist');
+    assert.equal(root2.dataset.textsize, 'large');
+    assert.equal(restarted.page.window.document.querySelector('#theme-palette input:checked').value, 'mist');
+    assert.equal(restarted.page.window.document.querySelector('#theme-mode [data-mode="dark"]').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(restarted.screen.at(-1), [true, '#0F1614']);
+    assert.deepEqual(errors, []);
+    restarted.page.window.close();
+
+    const bogus = await open({themeMode: 'bogus', theme: 'neon', textSize: 'huge'});
+    assert.equal(bogus.page.window.document.documentElement.dataset.theme, 'light');
+    assert.equal(bogus.page.window.document.documentElement.dataset.palette, 'olive');
+    assert.equal(bogus.page.window.document.documentElement.dataset.textsize, 'standard');
+    assert.equal(bogus.page.window.document.querySelector('#theme-mode [data-mode="system"]').getAttribute('aria-pressed'), 'true');
+    bogus.page.window.close();
+    assert.deepEqual(errors, []);
+  } finally {
+    dom?.window.close(); await new Promise(resolve => server.close(resolve));
   }
 });

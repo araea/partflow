@@ -155,11 +155,40 @@
   $('boost').checked = preferences.boost !== false;
   $('auto-serial').checked = preferences.autoSerial !== false;
   const dark = matchMedia('(prefers-color-scheme: dark)');
-  function setTheme() {
-    document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light';
-    native?.setDark(dark.matches);
+  const PALETTES = ['olive', 'mist', 'indigo', 'clay'];
+  function applyTheme() {
+    const root = document.documentElement;
+    const chosen = preferences.themeMode === 'light' || preferences.themeMode === 'dark' ? preferences.themeMode : 'system';
+    const mode = chosen === 'system' ? (dark.matches ? 'dark' : 'light') : chosen;
+    root.dataset.theme = mode;
+    root.dataset.palette = PALETTES.includes(preferences.theme) ? preferences.theme : 'olive';
+    root.dataset.textsize = preferences.textSize === 'large' ? 'large' : 'standard';
+    for (const b of $('theme-mode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === chosen));
+    for (const b of $('theme-textsize').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.size === root.dataset.textsize));
+    for (const input of $('theme-palette').querySelectorAll('input')) input.checked = input.value === root.dataset.palette;
+    native?.setDark(mode === 'dark', getComputedStyle(root).getPropertyValue('--paper').trim().toUpperCase());
   }
-  dark.addEventListener('change', setTheme); setTheme();
+  function updatePreferences(patch) {
+    const next = {...preferences, ...patch};
+    const saved = save('partflow-preferences', next);
+    if (saved) Object.assign(preferences, patch);
+    applyTheme(); // Re-sync controls from the stored values, including after a failed save.
+    return saved;
+  }
+  dark.addEventListener('change', () => { if (preferences.themeMode !== 'light' && preferences.themeMode !== 'dark') applyTheme(); });
+  $('theme-mode').addEventListener('click', event => {
+    const option = event.target.closest('button[data-mode]');
+    if (option) updatePreferences({themeMode: option.dataset.mode});
+  });
+  $('theme-textsize').addEventListener('click', event => {
+    const option = event.target.closest('button[data-size]');
+    if (option) updatePreferences({textSize: option.dataset.size});
+  });
+  $('theme-palette').addEventListener('change', event => {
+    const option = event.target.closest('input[name="theme-palette"]');
+    if (option) updatePreferences({theme: option.value});
+  });
+  applyTheme();
   function persistJob(nextJob, nextCursor, nextSerials = serials) {
     const record = {text: nextJob.text, cursor: nextCursor};
     if (nextJob.unit?.label) record.unit = nextJob.unit;
@@ -221,7 +250,7 @@
     else $('auto-serial').checked = preferences.autoSerial !== false;
   };
   window.partFlowBack = () => {
-    for (const id of ['confirm-dialog', 'date-dialog', 'batch-dialog', 'manual-qr-dialog', 'match-dialog', 'edit-dialog']) {
+    for (const id of ['confirm-dialog', 'jump-dialog', 'date-dialog', 'batch-dialog', 'manual-qr-dialog', 'match-dialog', 'edit-dialog']) {
       const dialog = $(id);
       if (!dialog.open) continue;
       if ((id === 'edit-dialog' && (editBusy || imageBusy)) || (id === 'date-dialog' && dateBusy) || (id === 'match-dialog' && matchBusy) || (id === 'batch-dialog' && catalogBusy)) return true;
@@ -695,10 +724,15 @@
     const top = make('div', 'scan-top'); const slot = make('div'); const label = make('div', 'scan-id');
     slot.append(make('span', 'overline', '料车地址'), make('strong', 'scan-slot', `${item.slot}`));
     label.append(make('span', 'overline', `${job.unit?.label ? `${job.unit.label} · ` : ''}第 ${cursor + 1} / ${total} 件`), make('strong', 'mono', entry?.code || item.code));
-    if (entry && item.code !== entry.code) label.append(make('span', 'tiny mono', item.code));
+    const meta = [];
+    if (entry && item.code !== entry.code) meta.push(item.code);
     top.append(slot, label); root.append(top);
     const progress = make('progress', 'scan-progress'); progress.max = total; progress.value = cursor; progress.setAttribute('aria-label', `已手动确认 ${cursor} / ${total} 件`);
-    root.append(progress);
+    const nav = make('div', 'scan-nav');
+    const locate = button('跳转', 'tonal jump-open', () => openJump(locate), 'grid');
+    locate.setAttribute('aria-haspopup', 'dialog');
+    locate.setAttribute('aria-label', `打开序号定位，当前第 ${cursor + 1} 件，共 ${total} 件`);
+    nav.append(progress, locate); root.append(nav);
     if (!hasQr(entry)) {
       const error = make('div', 'card scan-missing'); error.append(make('h2', '', '当前料号缺码'), make('p', 'hint', '返回清单补齐后，再继续扫码。')); root.append(error); return;
     }
@@ -707,7 +741,8 @@
       const card = make('div', 'card scan-missing'); card.append(make('h2', '', '无法分配序号'), make('p', 'hint', error));
       root.append(card); $('scan-announcement').textContent = error; return;
     }
-    if (digits) label.append(make('span', 'tiny mono', `自动序号 ${digits}`));
+    if (digits) meta.push(`自动序号 ${digits}`);
+    if (meta.length) label.append(make('span', 'tiny mono', meta.join(' · ')));
     if (entry.templateQr) label.append(make('span', 'tiny', '模板码 · 核对批次'));
     const frame = make('div', 'scan-frame'); const img = make('img');
     img.alt = `地址 ${item.slot}、料号 ${entry.code} 的二维码${digits ? `、序号 ${digits}` : ''}`;
@@ -749,6 +784,120 @@
     if (!persistJob(job, cursor - 1)) return;
     cursor--; renderScan(); syncDisplay(); $('scan-title').focus({preventScroll: true});
   };
+  const jumpDialog = $('jump-dialog');
+  const jumpInput = $('jump-input');
+  let jumpCells = [], jumpBusy = false;
+  function clearJumpError() {
+    jumpInput.removeAttribute('aria-invalid');
+    $('jump-input-hint').hidden = true; $('jump-input-hint').textContent = '';
+  }
+  function jumpState(index) {
+    if (index < cursor) return 'done';
+    return index === cursor ? 'current' : 'next';
+  }
+  function renderJump() {
+    if (!job) return;
+    const total = job.items.length;
+    $('jump-help').textContent = `整单 ${total} 件，当前第 ${cursor + 1} 件。点按序号直接定位，也可输入序号后跳转。`;
+    jumpInput.value = String(Math.min(cursor + 1, total));
+    clearJumpError();
+    const grid = $('jump-grid'); grid.replaceChildren(); jumpCells = [];
+    const focusIndex = Math.min(cursor, total - 1);
+    for (let i = 0; i < total; i++) {
+      const {slot, code} = job.items[i];
+      const entry = resolvePart(code);
+      const state = jumpState(i), issue = !hasQr(entry);
+      const cell = make('button', `jump-cell is-${state}${issue ? ' has-issue' : ''}`);
+      cell.type = 'button'; cell.dataset.index = String(i); cell.tabIndex = i === focusIndex ? 0 : -1;
+      cell.append(make('span', 'jump-num', String(i + 1)));
+      if (issue) cell.append(make('span', 'jump-flag', '!'));
+      if (i === cursor) cell.setAttribute('aria-current', 'step');
+      const status = state === 'done' ? '已扫' : state === 'current' ? '当前件' : '未扫';
+      cell.setAttribute('aria-label', `第 ${i + 1} 件，地址 ${slot}，料号 ${entry?.code || code}，${status}${issue ? '，待配码' : ''}`);
+      grid.append(cell); jumpCells.push(cell);
+    }
+  }
+  function openJump() {
+    if (!job || page !== 'scan' || jumpDialog.open || !job.items.length) return;
+    renderJump();
+    jumpDialog.showModal();
+    const cell = jumpCells[Math.min(cursor, jumpCells.length - 1)];
+    cell?.focus({preventScroll: true});
+    const grid = $('jump-grid');
+    if (cell) {
+      const box = grid.getBoundingClientRect(), spot = cell.getBoundingClientRect();
+      if (spot.top < box.top || spot.bottom > box.bottom) grid.scrollTop += spot.top - box.top - 6;
+    }
+  }
+  function closeJump() { if (jumpDialog.open && !jumpBusy) jumpDialog.close('cancel'); }
+  async function jumpTo(index, control) {
+    if (!job || jumpBusy) return;
+    const total = job.items.length;
+    if (!Number.isInteger(index) || index < 0 || index >= total) return;
+    if (index === cursor) { jumpDialog.close(); tell(`已经在第 ${index + 1} 件。`); return; }
+    jumpBusy = true;
+    try {
+      if (index > cursor) {
+        const ok = await ask(`跳到第 ${index + 1} 件？`,
+          `第 ${cursor + 1} 至 ${index} 件会记为已确认，自动编号不会补发。请确认这些件已在现场系统录入。`,
+          `跳到第 ${index + 1} 件`);
+        if (!ok) { control?.focus?.({preventScroll: true}); return; }
+        if (!persistJob(job, index, {...serials, confirmedThrough: Math.max(serials.confirmedThrough, index)})) return;
+      } else if (!persistJob(job, index)) return;
+      cursor = index;
+      if (jumpDialog.open) jumpDialog.close();
+      renderScan(); syncDisplay();
+      $('scan-title').focus({preventScroll: true});
+      tell(`已定位到第 ${index + 1} 件 · 地址 ${job.items[index].slot}。`);
+    } finally { jumpBusy = false; }
+  }
+  $('jump-close').onclick = closeJump;
+  jumpDialog.addEventListener('cancel', event => { if (jumpBusy) event.preventDefault(); });
+  jumpDialog.addEventListener('close', () => { jumpCells = []; });
+  jumpInput.addEventListener('input', clearJumpError);
+  $('jump-form').onsubmit = event => {
+    event.preventDefault();
+    if (!job || jumpBusy) return;
+    const raw = jumpInput.value.trim(), value = Number(raw), total = job.items.length;
+    if (!/^\d{1,4}$/.test(raw) || value < 1 || value > total) {
+      clearJumpError();
+      jumpInput.setAttribute('aria-invalid', 'true');
+      $('jump-input-hint').textContent = `请输入 1–${total} 之间的序号。`;
+      $('jump-input-hint').hidden = false;
+      jumpInput.focus(); jumpInput.select?.();
+      return;
+    }
+    jumpTo(value - 1);
+  };
+  $('jump-grid').addEventListener('click', event => {
+    const cell = event.target.closest?.('.jump-cell');
+    if (cell && jumpDialog.open) jumpTo(Number(cell.dataset.index), cell);
+  });
+  $('jump-grid').addEventListener('keydown', event => {
+    const cell = event.target.closest?.('.jump-cell');
+    if (!cell) return;
+    const index = jumpCells.indexOf(cell);
+    if (index < 0) return;
+    const firstRow = jumpCells.filter(item => item.offsetTop === jumpCells[0].offsetTop).length || 1;
+    let target;
+    switch (event.key) {
+      case 'ArrowRight': target = index + 1; break;
+      case 'ArrowLeft': target = index - 1; break;
+      case 'ArrowDown': target = index + firstRow; break;
+      case 'ArrowUp': target = index - firstRow; break;
+      case 'PageDown': target = index + firstRow * 3; break;
+      case 'PageUp': target = index - firstRow * 3; break;
+      case 'Home': target = 0; break;
+      case 'End': target = jumpCells.length - 1; break;
+      default: return;
+    }
+    if (target < 0 || target >= jumpCells.length) return;
+    event.preventDefault();
+    for (const item of jumpCells) item.tabIndex = -1;
+    jumpCells[target].tabIndex = 0;
+    jumpCells[target].focus({preventScroll: true});
+    jumpCells[target].scrollIntoView?.({block: 'nearest'});
+  });
   function render() { renderJob(); renderCatalog(); renderScan(); syncDisplay(); }
   const matchDialog = $('match-dialog');
   let matchSource = '', matchBusy = false;
