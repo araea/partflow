@@ -968,6 +968,10 @@
       if ((before?.qrText ?? null) === (after?.qrText ?? null)) return false;
       // Correcting a generated template's part number does not change which item is mapped.
       if (before?.templateQr && after?.templateQr) return false;
+      // A date-only refresh keeps the same part and vendor, so the current list progress stays valid.
+      const beforeDate = before?.qrText && M.qrDate(before.qrText);
+      const afterDate = after?.qrText && M.qrDate(after.qrText);
+      if (beforeDate && afterDate && beforeDate.part === afterDate.part && beforeDate.vendor === afterDate.vendor) return false;
       // Replacing a label with another box of the same part and vendor does not change list progress.
       const family = entryTemplate(before)?.family;
       return !family || family !== entryTemplate(after)?.family;
