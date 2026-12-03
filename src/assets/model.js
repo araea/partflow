@@ -107,11 +107,14 @@ RANGE 1-48
   function seedWithLabel(code, note, aliases = []) {
     const original = seedLabels.get(code);
     if (original) return {code, note, aliases, qrText: original};
-    // Replace the part tail, keeping the label's prefix, date and supplier exact.
     const sampleCode = note === '物产' ? '2495BD7' : note === '乔路铭' ? '2826BD7' : code.length === 4 ? '3261' : '9493C49';
     const sample = seedLabels.get(sampleCode);
     const cut = sample.indexOf('#');
-    let qrText = sample.slice(0, cut - sampleCode.length) + code + sample.slice(cut);
+    // Supplier templates keep the part number as a placeholder until a full part number is matched from a list.
+    const vendorTemplate = note === '物产' || note === '乔路铭';
+    let qrText = vendorTemplate
+      ? `P${code}${sample.slice(cut)}`
+      : sample.slice(0, cut - sampleCode.length) + code + sample.slice(cut);
     const template = serialTemplate(qrText, note);
     if (template) {
       // Stable pseudo-random starts so reinstalling/restoring doesn't change the embedded templates.
@@ -268,25 +271,21 @@ RANGE 1-48
     if (!rows.length) throw new Error('请输入至少一条料号或标签原文。');
     return rows;
   }
-  function ocrPrompt(entries = seeds()) {
-    const activeTails = entries.filter(entry => presetTails.has(entry.code)).map(entry => entry.code);
-    const active = new Set(activeTails);
-    const seesTail = code => activeTails.some(tail => code !== tail && code.endsWith(tail));
-    // Keep exact custom mappings and longer/shorter custom suffix candidates from being bypassed by OCR shortening.
-    const preserveExact = [...new Set(entries.flatMap(entry => [entry.code, ...entry.aliases]
-      .filter(code => seesTail(code) && (!active.has(entry.code) || !code.endsWith(entry.code)))))];
-    const competing = entries.map(entry => entry.code).filter(code => !active.has(code) && code.length >= 4
-      && activeTails.some(tail => code.endsWith(tail) || tail.endsWith(code)));
-    const guards = [
-      preserveExact.length && `如果完整料号与这些特殊料号完全相同，保留完整料号，不截短：${preserveExact.join('、')}。`,
-      competing.length && `如果完整料号同时以这些候选中的任一个结尾，也不要截短：${competing.join('、')}。`
-    ].filter(Boolean).join('\n');
-    const tailRule = activeTails.length && guards.length < 6000
-      ? `先辨认表中完整零件号；当且仅当它与以下白名单中的一个尾号完全相同，或恰好以其中唯一一个尾号结尾时，第一列只输出这个尾号（不用输出完整号或同时输出两个）。没有匹配、同时匹配多个或不能确定时，保留完整料号；原字看不清填 ?。不要机械地截最后 7 位，不要自行加减字符或补前缀。\n${categories.map(note => {
-        const tails = (note === '雾灯' ? FOG_CODES : [...vendorParts.keys()].filter(code => vendorParts.get(code).vendor === note)).filter(code => active.has(code));
-        return tails.length ? `${note}：${tails.join('、')}` : '';
-      }).filter(Boolean).join('\n')}${guards ? `\n${guards}` : ''}`
-      : '第一列保留表中的完整零件号，不截短。';
+  function replacePart(text, code, fullCode) {
+    const match = labelFields(text);
+    if (!match) return null;
+    const [, leading, part, batch, vendor, trailing] = match;
+    const tail = codeOf(code), full = codeOf(fullCode);
+    if (!codePattern.test(tail) || !codePattern.test(full) || !full.endsWith(tail)) return null;
+    // Replace the whole part field; keep a literal P marker from the old label if needed.
+    const marker = /^P(?=\d)/i.test(part) ? 'P' : '';
+    const nextPart = marker + full.replace(/^P(?=\d)/i, '');
+    if (nextPart === part) return text;
+    const next = `${leading}${nextPart}#T${batch}#V${vendor}#${trailing}`;
+    return labelFields(next) ? next : null;
+  }
+  function ocrPrompt() {
+    const tailRule = '第一列保留照片中完整的零件号，包括全部前缀和尾号；不要截成尾号，不要自行加减字符或补前缀。原字看不清填 ?。';
     return `你是「顺码」App 的排序单转录助手。只读取我照片中下方标题为「零件汇总」的表格。忽略上方「零件信息」表及其「序号」列，忽略页眉、VIN 和其他信息。
 
 从「零件汇总」逐行抄录「零件号」「数量」「料车地址」。料号用大写英数字，保留前导零；仔细区分 I/1、O/0。数量用表上印的数量，不要用数出来的地址数替换。把同一行的地址全部抄下来，地址之间用英文半角逗号；不要把料车地址当成行序、位号或数量。照片有换行时，把属于同一格的地址合在一行。同料号如果在原表分成几行，逐行保留。
@@ -349,7 +348,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, replacePart, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

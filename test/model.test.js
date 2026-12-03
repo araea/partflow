@@ -37,6 +37,10 @@ test('all 80 supplier tails preserve color rules, leading zeroes and placement',
   }
   assert.ok(entries.every(e => !e.aliases.length && M.validQrText(e.qrText)));
   assert.equal(entries.filter(e => e.templateQr).length, 78);
+  for (const entry of entries.filter(e => e.templateQr)) {
+    assert.ok(entry.qrText.startsWith(`P${entry.code}#`), entry.qrText);
+    assert.doesNotMatch(entry.qrText, /^P(?:660838|660869)/);
+  }
   assert.equal(M.vendorDetails('3005BD7').label, '轮眉前段（非P） · 右前 · 黑');
   assert.equal(M.vendorDetails('2823E69').label, '门下 · 右后 · 红');
   assert.equal(M.vendorDetails('0094BD7').label, '轮眉前段 · 左前 · 黑');
@@ -109,9 +113,12 @@ test('Wuchan five-digit serials, static Qiaoluming and supplier mismatches', () 
     const template = M.serialTemplate(qrText, note);
     if (note === '乔路铭') {
       assert.equal(template, null);
-      assert.equal(qrText, `P660869${code}#T2026/10/5#V280088#`);
+      assert.equal(qrText, templateQr ? `P${code}#T2026/10/5#V280088#` : `P660869${code}#T2026/10/5#V280088#`);
     }
-    if (note === '物产') assert.match(qrText, new RegExp(`^P660838${code}#T20261126\\d{5}#V574452#$`));
+    if (note === '物产') {
+      const prefix = templateQr ? `P${code}` : `P660838${code}`;
+      assert.match(qrText, new RegExp(`^${prefix}#T20261126\\d{5}#V574452#$`));
+    }
     if (templateQr) assert.equal(M.resolvePart(qrText.split('#')[0].replace(/^P(?=\d)/, ''), exact)?.code, code);
   }
   assert.deepEqual(M.seeds(), M.seeds(), 'generated starts stay stable across restores');
@@ -150,17 +157,21 @@ test('batch labels follow exact aliases, then unique preset tails, and flag erro
   assert.throws(() => M.batchRows(ambiguous, entries, M.index(entries.values())), /唯一/);
 });
 
-test('OCR prompt only shortens active preset tails and preserves custom ambiguities', () => {
-  assert.match(M.PROMPT, /雾灯：.*3261/);
-  assert.match(M.PROMPT, /物产：.*0092BD7/);
-  assert.match(M.PROMPT, /乔路铭：.*2826BD7/);
-  assert.match(M.ocrPrompt([]), /保留表中的完整零件号/);
-  const entries = M.seeds().filter(e => e.code !== '3261');
-  entries.push({code: 'A9494C49', aliases: ['SPECIAL-3264'], note: '', qrText: null});
-  const prompt = M.ocrPrompt(entries);
-  assert.doesNotMatch(prompt, /3261/);
-  assert.match(prompt, /特殊料号.*SPECIAL-3264/);
-  assert.match(prompt, /候选中的任一个结尾.*A9494C49/);
+test('OCR prompt asks for complete part numbers', () => {
+  assert.match(M.PROMPT, /完整的零件号/);
+  assert.doesNotMatch(M.PROMPT, /白名单/);
+  assert.doesNotMatch(M.PROMPT, /雾灯：.*3261/);
+  assert.equal(M.ocrPrompt(), M.PROMPT);
+});
+
+test('template placeholders are replaced by the full part number and keep everything else', () => {
+  assert.equal(M.replacePart('P3006BD7#T2026112677363#V574452#', '3006BD7', '6608203006BD7'),
+    'P6608203006BD7#T2026112677363#V574452#');
+  assert.equal(M.replacePart('P6608383006BD7#T2026/10/5#V280088#', '3006BD7', 'P6608203006BD7'),
+    'P6608203006BD7#T2026/10/5#V280088#');
+  assert.equal(M.replacePart('P3006BD7#T2026112677363#V574452#', '3006BD7', '3006BD7'),
+    'P3006BD7#T2026112677363#V574452#');
+  assert.equal(M.replacePart('P3006BD7#T2026112677363#V574452#', '3006BD7', '6608203007BD7'), null);
 });
 
 test('fences, CRLF, full width punctuation, leading zero, repeated code and numeric order', () => {

@@ -109,10 +109,10 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     await until(() => byId('notice').textContent.includes('没有可用文本'));
     assert.equal(byId('draft').value, '初始草稿');
     byId('draft').value = 'SORTQR/1\nRANGE 1-4\n6608763005BD7 | 1 | 1\n6608762823E69 | 1 | 2\n6608509493C49 | 1 | 3\n6608763264 | 1 | 4'; byId('validate').click();
-    assert.match(byId('active-job').textContent, /已配齐/);
+    await until(() => byId('active-job').textContent.includes('已配齐'));
     const sequence = byId('active-job').querySelector('details');
     sequence.open = true; sequence.dispatchEvent(new w.Event('toggle'));
-    assert.match(sequence.textContent, /2823E69.*尾号匹配.*6608762823E69.*已配码/);
+    assert.match(sequence.textContent, /2823E69.*6608762823E69.*已配码/);
     assert.match(sequence.textContent, /9493C49.*尾号匹配.*6608509493C49.*已配码/);
     byId('draft').value = 'SORTQR/1\nRANGE 1-1\n6608763005BD7 | 1 | 1'; byId('validate').click();
     clickText(byId('active-job'), '开始扫码'); byId('confirm-dialog').close('ok');
@@ -145,8 +145,8 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     nav('library'); search('9494C49'); d.querySelector('[data-code="9494C49"]').click();
     assert.equal(byId('edit-aliases').value, ambiguousFog); byId('edit-close').click();
     nav('settings'); byId('copy-prompt').click(); assert.equal(clipboard, byId('prompt-text').textContent);
-    assert.match(clipboard, /A9494C49/);
-    assert.doesNotMatch(clipboard, /3006BD7/);
+    assert.match(clipboard, /完整的零件号/);
+    assert.doesNotMatch(clipboard, /白名单/);
     const db = await new Promise((resolve, reject) => {
       const req = idb.open('partflow-local'); req.onsuccess = () => resolve(req.result); req.onerror = reject;
     });
@@ -368,7 +368,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       get('batch-clear').click(); assert.match(get('confirm-title').textContent, /清空整个料号库/);
       get('confirm-dialog').close('ok'); await until(() => doc.querySelectorAll('.catalog-row').length === 0);
       const emptyDb = await new Promise((resolve, reject) => {
-        const req = idb.open('partflow-local', 3); req.onsuccess = () => resolve(req.result); req.onerror = reject;
+        const req = idb.open('partflow-local', 4); req.onsuccess = () => resolve(req.result); req.onerror = reject;
       });
       await new Promise((resolve, reject) => {
         const req = emptyDb.transaction('catalog', 'readonly').objectStore('catalog').count();

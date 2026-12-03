@@ -50,7 +50,7 @@
   let db;
   function openDb() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open('partflow-local', 3);
+      const req = indexedDB.open('partflow-local', 4);
       req.onupgradeneeded = ({oldVersion}) => {
         if (oldVersion === 0) {
           const store = req.result.createObjectStore('catalog', {keyPath: 'code'});
@@ -62,7 +62,13 @@
             // Fill existing preset rows once; only pre-supplier versions need missing rows added.
             const entries = new Map(all.result.map(e => [e.code, e]));
             const {writes} = M.presetChanges(entries, oldVersion < 2);
-            for (const entry of writes) store.put(entry);
+            for (const entry of writes) { store.put(entry); entries.set(entry.code, entry); }
+            // Version 4 replaces guessed supplier prefixes with part-number placeholders.
+            if (oldVersion < 4) for (const entry of entries.values()) {
+              if (entry.templateQr !== true || !entry.qrText || !M.catalogCategory(entry.note, ['物产', '乔路铭'])) continue;
+              const qrText = M.replacePart(entry.qrText, entry.code, entry.code);
+              if (qrText && qrText !== entry.qrText) { entry.qrText = qrText; store.put(entry); }
+            }
           };
         }
       };
@@ -87,6 +93,43 @@
   }
   let catalog = new Map(), lookup = new Map(), loaded = false, promptText = M.ocrPrompt([]);
   const resolvePart = code => M.resolvePart(code, lookup);
+  // Correct a bundled template's part field from the full part number in a checked list.
+  function templateLinks(items) {
+    const groups = new Map();
+    for (const {code} of items) {
+      const entry = resolvePart(code);
+      if (!entry?.templateQr || !entry.qrText || code.length <= entry.code.length || !code.endsWith(entry.code)) continue;
+      const qrText = M.replacePart(entry.qrText, entry.code, code);
+      if (!qrText) continue;
+      const group = groups.get(entry.code) ?? {entry, codes: new Set(), qrText};
+      group.codes.add(code); groups.set(entry.code, group);
+    }
+    // Two different full numbers for one short code: leave the placeholder for manual review.
+    return [...groups.values()].filter(group => group.codes.size === 1)
+      .map(({entry, codes, qrText}) => ({entry, fullCode: [...codes][0], qrText}));
+  }
+  async function saveTemplateLinks(links) {
+    const build = addAliases => {
+      const merged = new Map(catalog), writes = [];
+      for (const {entry, fullCode, qrText} of links) {
+        const aliases = addAliases && !entry.aliases.includes(fullCode) && entry.aliases.length < 8
+          ? [...entry.aliases, fullCode] : entry.aliases;
+        if (qrText === entry.qrText && aliases === entry.aliases) continue;
+        const next = {...entry, qrText, aliases};
+        if (entry.templateQr) next.templateQr = true;
+        merged.set(entry.code, next); writes.push(next);
+      }
+      M.index(merged.values());
+      return {merged, writes};
+    };
+    let built;
+    try { built = build(true); } catch { built = build(false); }
+    if (!built.writes.length) return 0;
+    try { await tx('readwrite', s => { for (const entry of built.writes) s.put(entry); }); }
+    catch { throw new Error('无法保存自动关联的模板码，请检查本机存储空间。'); }
+    setCatalog([...built.merged.values()]);
+    return built.writes.length;
+  }
   function setCatalog(entries) {
     lookup = M.index(entries); catalog = new Map(entries.map(e => [e.code, e]));
     promptText = M.ocrPrompt(entries); $('prompt-text').textContent = promptText;
@@ -275,8 +318,15 @@
     const next = {...parsed, text};
     if (!persistJob(next, continuing ? cursor : 0, continuing ? serials : freshSerials())) return;
     job = next; if (!continuing) cursor = 0;
+    const links = templateLinks(parsed.items);
+    let linked = 0;
+    if (links.length) {
+      try { linked = await saveTemplateLinks(links); }
+      catch (err) { await ask('模板码未自动更新', err.message, '知道了'); }
+    }
     persistDraft(); hideErrors(); renderJob(); $('job-heading')?.focus();
-    if (continuing && cursor > 0) tell('扫码顺序相同，已保留进度。若是在处理新的一单，请先重置进度。');
+    if (linked) tell(`已自动关联 ${linked} 个完整料号，模板码已更新。`);
+    else if (continuing && cursor > 0) tell('扫码顺序相同，已保留进度。若是在处理新的一单，请先重置进度。');
   };
   const jobPanel = $('active-job');
   const hasQr = entry => Boolean(entry?.qrText || entry?.image);
@@ -387,7 +437,7 @@
     const needsTemplateConsent = !read('partflow-template-authorized', false) && upcoming.some(entry => entry?.templateQr);
     if (needsTemplateConsent) {
       const extra = needsSerialConsent ? '雾灯、物产会自动更换序号；乔路铭保持原样。' : '';
-      if (!await ask('核对模板码后扫屏？', `本单含模板码：零件号按尾号生成，日期与供应商编码来自模板，不是实物标签。${extra}请确认与现场要求一致，并试扫核对。`, '已核对，开始')) return;
+      if (!await ask('核对模板码后扫屏？', `本单含模板码：零件号会优先使用清单中的完整料号，日期与供应商编码来自模板，不是实物标签。${extra}请确认与现场要求一致，并试扫核对。`, '已核对，开始')) return;
       if (!save('partflow-template-authorized', true)) return;
       if (needsSerialConsent && !save('partflow-serial-authorized', true)) return;
       save('partflow-first-scan', true);
@@ -643,7 +693,9 @@
       const entry = catalog.get(target);
       if (!entry || resolvePart(source) || !M.suffixCandidates(source, lookup).includes(entry)) throw new Error('可匹配料号已变化，请关闭后重新查看建议。');
       if (!await ask('确认关联这两个料号？', `${source} → ${target}。以后清单上的这个完整料号会使用该短号的二维码。请确认两者对应的是同一物料。`, '确认关联')) return;
-      const next = makeEntry(entry.code, entry.note, [...entry.aliases, source], entry.qrText ?? null, entry);
+      const qrText = entry.templateQr ? M.replacePart(entry.qrText, entry.code, source) ?? entry.qrText : entry.qrText;
+      const next = makeEntry(entry.code, entry.note, [...entry.aliases, source], qrText ?? null, entry);
+      if (entry.templateQr && next.qrText && next.qrText !== entry.qrText) next.templateQr = true;
       const entries = [...catalog.values()].map(e => e.code === target ? next : e);
       saved = await commitCatalog(entries, s => s.put(next));
       if (saved) {
@@ -824,6 +876,8 @@
       const before = resolvePart(code); const after = M.resolvePart(code, nextIndex);
       if (before?.code !== after?.code || before?.image !== after?.image) return true;
       if ((before?.qrText ?? null) === (after?.qrText ?? null)) return false;
+      // Correcting a generated template's part number does not change which item is mapped.
+      if (before?.templateQr && after?.templateQr) return false;
       // Replacing a label with another box of the same part and vendor does not change list progress.
       const family = entryTemplate(before)?.family;
       return !family || family !== entryTemplate(after)?.family;
