@@ -80,6 +80,8 @@ public final class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setAlgorithmicDarkeningAllowed(false);
+        // Local assets are served from the APK; never let an old WebView cache mask an app update.
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setUseWideViewPort(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
@@ -98,7 +100,7 @@ public final class MainActivity extends Activity {
                                 Map.of("X-Content-Type-Options", "nosniff", "Cache-Control", "no-store"), new ByteArrayInputStream(svg));
                         }
                         if (ASSETS.containsKey(path)) return new WebResourceResponse(ASSETS.get(path), "UTF-8", 200, "OK",
-                            Map.of("X-Content-Type-Options", "nosniff"), getAssets().open(path.substring(1)));
+                            Map.of("X-Content-Type-Options", "nosniff", "Cache-Control", "no-store"), getAssets().open(path.substring(1)));
                     } catch (IOException | WriterException ignored) {}
                 }
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
@@ -122,6 +124,8 @@ public final class MainActivity extends Activity {
         setContentView(root);
         applyDark((getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::routeBack);
+        // Drop any cached copy of the previous version's HTML/JS before loading this one.
+        web.clearCache(true);
         web.loadUrl(HOME);
     }
 
