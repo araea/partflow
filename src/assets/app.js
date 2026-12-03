@@ -36,6 +36,12 @@
     $('notice').textContent = msg;
     toastTimer = setTimeout(() => { $('notice').textContent = ''; }, 4200);
   }
+  window.addEventListener('error', event => {
+    if (event.message) console.error('PartFlow UI error:', event.message, event.filename, event.lineno);
+  });
+  window.addEventListener('unhandledrejection', event => {
+    console.error('PartFlow UI rejection:', event.reason?.stack || event.reason);
+  });
   async function copy(text) {
     if (native) { native.copy(text); return true; }
     try { await navigator.clipboard.writeText(text); return true; }
@@ -1121,7 +1127,8 @@
     finally { setCatalogBusy(false); if (done) $('batch-add').focus({preventScroll: true}); else if (batchDialog.open) batchText.focus(); }
   };
   const dateDialog = $('date-dialog'), dateValue = $('date-value');
-  let dateMode = 'batch', dateTargets = [], dateRows = [], dateTrigger = null, dateBusy = false, manualBase = '';
+  let dateMode = 'batch', dateWindow = 30, dateThreshold = 30;
+  let dateTargets = [], dateRows = [], dateTrigger = null, dateBusy = false, manualBase = '';
   const dateBaseText = entry => latestQrText(entry) ?? entry.qrText;
   function dateError(text) {
     $('date-error').textContent = text; $('date-error').hidden = !text;
