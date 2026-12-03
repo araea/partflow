@@ -101,6 +101,26 @@ input:not([type="checkbox"]):not([type="file"]) { min-height: 48px; }
 .metric strong { display: block; font: 750 clamp(.92rem, 4vw, 1.22rem)/1.25 var(--mono); overflow-wrap: anywhere; }
 .metric small { color: var(--muted); font-size: .72rem; }
 .job-card .job-note { margin: 0 0 10px; font-size: .86rem; color: var(--muted); }
+.badge-unit { background: var(--hero); color: var(--hero-ink); }
+.chain-panel { margin: 10px 0 12px; padding: 11px; border-radius: 18px; background: var(--layer); }
+.chain-panel > h3 { margin-bottom: 3px; }
+.chain-panel > .hint { margin: 0 0 9px; }
+.chain-list { display: grid; gap: 4px; }
+.chain-row { width: 100%; min-height: 52px; display: grid; grid-template-columns: minmax(3.4rem, auto) minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 8px 11px; border: 1px solid transparent; border-radius: 13px; background: var(--surface); color: var(--ink); text-align: left; }
+.chain-row:first-child { border-start-start-radius: 20px; border-start-end-radius: 20px; }
+.chain-row:last-child { border-end-start-radius: 20px; border-end-end-radius: 20px; }
+.chain-row:active { background: var(--layer-2); }
+.chain-row.is-current { background: var(--tonal); color: var(--on-tonal); }
+.chain-row .icon { width: 18px; height: 18px; color: var(--primary); }
+.chain-dir { font: 780 1rem/1.3 var(--mono); color: var(--primary); }
+.chain-row.is-current .chain-dir { color: inherit; }
+.chain-name { min-width: 0; overflow-wrap: anywhere; font-weight: 680; }
+.chain-texts { margin-top: 8px; border-top: 1px solid var(--border); }
+.chain-texts summary { min-height: 44px; padding-block: 8px; font-size: .86rem; }
+.chain-text-block { margin-bottom: 10px; padding: 8px; border-radius: 12px; background: var(--surface); }
+.chain-text-block .row { justify-content: space-between; gap: 4px; }
+.chain-text-block pre { margin: 5px 0 0; max-height: 12rem; overflow: auto; }
+.chain-text-block .btn { min-height: 40px; padding-block: 4px; }
 .details { margin-top: 10px; border-top: 1px solid var(--border); }
 summary { cursor: pointer; min-height: 48px; padding-block: 11px; font-weight: 690; }
 .pending-list { display: grid; gap: 4px; }

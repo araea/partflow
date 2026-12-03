@@ -224,3 +224,78 @@ test('unique preset fog-lamp and supplier tails auto-match; exact IDs and aliase
   assert.equal(M.resolvePart('MANUAL3005BD7', withCustom)?.code, '5BD7');
   assert.equal(M.resolvePart('FULL3005BD7', withCustom)?.code, 'FULL3005BD7');
 });
+
+test('relatedLists generates the example rear wheel-arch list in the other direction', () => {
+  const text = `SORTQR/1
+RANGE 1-34
+6608203006BD7 | 29 | 1,2,3,4,5,6,7,8,9,10,11,12,13,14,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30
+6608203006K48 | 1 | 15
+6608390425BD7 | 4 | 31,32,33,34`;
+  const parsed = M.parse(text);
+  const related = M.relatedLists(parsed.items, parsed.first, parsed.last);
+  assert.equal(related.label, '右后 · 轮眉后段');
+  assert.deepEqual(related.companions.map(c => c.direction), ['左后']);
+  assert.equal(related.companions[0].text, `SORTQR/1
+RANGE 1-34
+6608203007BD7 | 29 | 1,2,3,4,5,6,7,8,9,10,11,12,13,14,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30
+6608203007K48 | 1 | 15
+6608390426BD7 | 4 | 31,32,33,34`);
+  const reverse = M.parse(related.companions[0].text);
+  assert.equal(M.relatedLists(reverse.items, reverse.first, reverse.last).companions[0].direction, '右后');
+});
+
+test('relatedLists changes only direction codes across vendors, colors and P variants', () => {
+  const text = `SORTQR/1
+RANGE 1-5
+6608382493BD7 | 1 | 1
+6608382493E69 | 1 | 2
+6608692823K48 | 1 | 3
+6608386819BD7 | 1 | 4
+6608693873BD7 | 1 | 5`;
+  const parsed = M.parse(text);
+  const related = M.relatedLists(parsed.items, parsed.first, parsed.last);
+  assert.equal(related.label, '右后 · 门下');
+  assert.deepEqual(related.companions.map(c => c.direction), ['左后', '右前', '左前']);
+  assert.deepEqual(related.companions.map(c => M.parse(c.text).items.map(i => i.code)), [
+    ['6608382494BD7', '6608382494E69', '6608692824K48', '6608386821BD7', '6608693874BD7'],
+    ['6608382495BD7', '6608382495E69', '6608692825K48', '6608386824BD7', '6608693875BD7'],
+    ['6608382496BD7', '6608382496E69', '6608692826K48', '6608386832BD7', '6608693876BD7']
+  ]);
+  for (const companion of related.companions) {
+    assert.equal(M.parse(companion.text).errors.length, 0);
+    assert.equal(M.parse(companion.text).items.length, 5);
+  }
+});
+
+test('front wheel-arch lists stay within their own front or rear direction pair', () => {
+  const rear = M.parse(`SORTQR/1
+RANGE 1-2
+6608203008BD7 | 1 | 1
+6608390424BD7 | 1 | 2`);
+  assert.deepEqual(M.relatedLists(rear.items, rear.first, rear.last).companions.map(c => [c.direction, M.parse(c.text).items.map(i => i.code)]),
+    [['左后', ['6608203009BD7', '6608390427BD7']]]);
+  const front = M.parse(`SORTQR/1
+RANGE 1-2
+3005BD7 | 1 | 1
+0092BD7 | 1 | 2`);
+  assert.deepEqual(M.relatedLists(front.items, front.first, front.last).companions.map(c => [c.direction, M.parse(c.text).items.map(i => i.code)]),
+    [['左前', ['3004BD7', '0094BD7']]]);
+});
+
+test('relatedLists refuses mixed directions, mixed parts and unknown codes', () => {
+  const mixed = M.parse(`SORTQR/1
+RANGE 1-2
+6608382493BD7 | 1 | 1
+6608382494BD7 | 1 | 2`);
+  assert.match(M.relatedLists(mixed.items, mixed.first, mixed.last).reason, /多个方向/);
+  const parts = M.parse(`SORTQR/1
+RANGE 1-2
+6608382493BD7 | 1 | 1
+6608203006BD7 | 1 | 2`);
+  assert.match(M.relatedLists(parts.items, parts.first, parts.last).reason, /多个部位/);
+  const unknown = M.parse(`SORTQR/1
+RANGE 1-2
+6608382493BD7 | 1 | 1
+UNKNOWN | 1 | 2`);
+  assert.match(M.relatedLists(unknown.items, unknown.first, unknown.last).reason, /UNKNOWN/);
+});

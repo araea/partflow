@@ -130,29 +130,105 @@ RANGE 1-48
   const categories = ['雾灯', ...vendors];
   const positions = ['右后', '左后', '右前', '左前'];
   const colors = [['BD7', '黑'], ['E69', '红'], ['K48', '棕']];
+  // Lists are grouped the way the supplier ships them: one direction per list.
+  const partGroups = {
+    '轮眉后段': {part: '轮眉后段', positions: ['右后', '左后']},
+    '轮眉前段·后': {part: '轮眉前段', positions: ['右后', '左后']},
+    '轮眉前段·前': {part: '轮眉前段', positions: ['右前', '左前']},
+    '门下': {part: '门下', positions: ['右后', '左后', '右前', '左前']}
+  };
   // Keep the four digits as strings: leading zeroes are part of the tail.
   const vendorParts = new Map();
   for (const [variant, palette, parts] of [
     ['普通色', colors, [
-      ['轮眉后段', '3006/2827 3007/2828'],
-      ['轮眉前段（非P）', '3008/2829 3009/2830 3005/2831 3004/2832'],
-      ['门下', '2493/2823 2494/2824 2495/2825 2496/2826']
+      ['轮眉后段', '轮眉后段', '3006/2827 3007/2828'],
+      ['轮眉前段（非P）', '轮眉前段·后', '3008/2829 3009/2830'],
+      ['轮眉前段（非P）', '轮眉前段·前', '3005/2831 3004/2832'],
+      ['门下', '门下', '2493/2823 2494/2824 2495/2825 2496/2826']
     ]],
     ['杠P · 仅黑色', colors.slice(0, 1), [
-      ['轮眉后段', '0425/3879 0426/3877'],
-      ['轮眉前段', '0424/3880 0427/3878 0092/3882 0094/3881'],
-      ['门下', '6819/3873 6821/3874 6824/3875 6832/3876']
+      ['轮眉后段', '轮眉后段', '0425/3879 0426/3877'],
+      ['轮眉前段', '轮眉前段·后', '0424/3880 0427/3878'],
+      ['轮眉前段', '轮眉前段·前', '0092/3882 0094/3881'],
+      ['门下', '门下', '6819/3873 6821/3874 6824/3875 6832/3876']
     ]]
   ]) {
-    for (const [part, pairs] of parts) pairs.split(' ').forEach((pair, i) => {
+    for (const [part, group, pairs] of parts) pairs.split(' ').forEach((pair, i) => {
+      const position = partGroups[group].positions[i];
       pair.split('/').forEach((prefix, v) => {
-        for (const [suffix, color] of palette) vendorParts.set(prefix + suffix, {
-          vendor: vendors[v], variant, label: `${part} · ${positions[i]} · ${color}`, order: vendorParts.size
-        });
+        for (const [suffix, color] of palette) {
+          const short = prefix + suffix;
+          vendorParts.set(short, {
+            vendor: vendors[v], variant, label: `${part} · ${position} · ${color}`, order: vendorParts.size,
+            short, part, group, position, color
+          });
+        }
       });
     });
   }
   const vendorDetails = code => vendorParts.get(code);
+  const codeMeta = code => {
+    const upper = codeOf(code);
+    let found;
+    for (const [short, meta] of vendorParts) {
+      if (upper !== short && !(upper.endsWith(short) && /^(?:P)?\d*$/i.test(upper.slice(0, -short.length)))) continue;
+      if (!found || short.length > found.short.length) found = meta;
+    }
+    return found;
+  };
+  const vendorCode = (group, variant, position, vendor, color) => {
+    for (const [short, meta] of vendorParts) {
+      if (meta.group === group && meta.variant === variant && meta.position === position &&
+          meta.vendor === vendor && meta.color === color) return short;
+    }
+  };
+  const listText = (first, last, rows) => [HEADER, `RANGE ${first}-${last}`,
+    ...rows.map(([code, slots]) => `${code} | ${slots.length} | ${slots.join(',')}`)].join('\n');
+  // Generate the sibling direction lists for the same supplier group and part.
+  function relatedLists(items, first, last) {
+    const sorted = [...items].sort((a, b) => a.slot - b.slot);
+    const unknown = [], metas = [];
+    for (const item of sorted) {
+      const meta = codeMeta(item.code);
+      if (meta) metas.push(meta); else unknown.push(item.code);
+    }
+    if (unknown.length) return {reason: `无法对应方向：${unknown.slice(0, 4).join('、')}${unknown.length > 4 ? ' 等' : ''}。`};
+    if (!metas.length) return {reason: '清单中没有物产或乔路铭的零件号。'};
+    const groups = new Set(metas.map(meta => meta.group));
+    const directions = new Set(metas.map(meta => meta.position));
+    if (groups.size !== 1) return {reason: '清单包含多个部位，不能自动生成同类单。'};
+    if (directions.size !== 1) return {reason: '清单包含多个方向，不能自动生成同类单。'};
+    const group = metas[0].group, direction = metas[0].position;
+    const info = partGroups[group];
+    if (!info?.positions.includes(direction)) return {reason: '清单方向与部位不匹配，不能自动生成同类单。'};
+    const companions = [];
+    for (const target of info.positions) {
+      if (target === direction) continue;
+      const rows = new Map();
+      let missing = '';
+      for (const item of sorted) {
+        const meta = codeMeta(item.code);
+        const short = vendorCode(group, meta.variant, target, meta.vendor, meta.color);
+        if (!short) { missing = `${meta.vendor} ${meta.color} ${meta.part}`; break; }
+        const prefix = item.code.slice(0, item.code.length - meta.short.length);
+        const code = prefix + short;
+        if (!rows.has(code)) rows.set(code, []);
+        rows.get(code).push(item.slot);
+      }
+      if (missing) return {reason: `${target} 缺少 ${missing} 的零件号。`};
+      const text = listText(first, last, [...rows]);
+      const parsed = parse(text);
+      if (!parsed.items) return {reason: `${target} 的同类单校验失败：${parsed.errors[0]}`};
+      companions.push({
+        direction: target, label: `${target} · ${info.part}`, part: info.part,
+        text, first, last, count: parsed.items.length
+      });
+    }
+    return {
+      group, direction, part: info.part, label: `${direction} · ${info.part}`,
+      positions: info.positions, companions
+    };
+  }
   const vendorSeeds = () => Array.from(vendorParts, ([code, {vendor}]) => seedWithLabel(code, vendor));
   const seeds = () => [...fogSeeds(), ...vendorSeeds()];
   const presetTails = new Set([...FOG_CODES, ...vendorParts.keys()]);
@@ -348,7 +424,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, replacePart, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, codeMeta, relatedLists, partGroups, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, replacePart, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

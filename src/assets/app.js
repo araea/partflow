@@ -149,6 +149,9 @@
     const parsed = M.parse(savedJob.text);
     if (parsed.items) {
       job = {...parsed, text: savedJob.text};
+      if (savedJob.unit?.label) job.unit = savedJob.unit;
+      if (typeof savedJob.chainRoot === 'string') job.chainRoot = savedJob.chainRoot;
+      if (Array.isArray(savedJob.companions)) job.companions = savedJob.companions.filter(c => typeof c?.text === 'string' && c.label);
       cursor = Number.isInteger(savedJob.cursor) ? Math.max(0, Math.min(savedJob.cursor, job.items.length)) : 0;
       if (savedJob.serials) serials = savedJob.serials;
     }
@@ -167,6 +170,9 @@
   dark.addEventListener('change', setTheme); setTheme();
   function persistJob(nextJob, nextCursor, nextSerials = serials) {
     const record = {text: nextJob.text, cursor: nextCursor};
+    if (nextJob.unit?.label) record.unit = nextJob.unit;
+    if (typeof nextJob.chainRoot === 'string') record.chainRoot = nextJob.chainRoot;
+    if (nextJob.companions?.length) record.companions = nextJob.companions;
     if (Object.keys(nextSerials.batches).length) record.serials = nextSerials;
     if (!save('partflow-job', record)) return false;
     serials = nextSerials;
@@ -303,7 +309,7 @@
   $('sample').onclick = () => putDraft(M.SAMPLE, '已载入样例。');
   function nextDraft() {
     // Keep any new draft that was already started while the previous list was active.
-    if (draft.value === job?.text) putDraft('', '已清空上单文本。');
+    if (draft.value === job?.text || draft.value === job?.chainRoot) putDraft('', '已清空上单文本。');
     if (page === 'queue') window.scrollTo(0, 0);
     go('queue', false);
     $('paste').focus();
@@ -316,6 +322,12 @@
     const continuing = !completed && job?.signature === parsed.signature;
     if (!continuing && !completed && cursor > 0 && !await ask('更换未完成的清单？', '启用新清单会清除 App 中尚未完成的扫码进度，不会撤销现场系统的录入。', '更换清单')) return;
     const next = {...parsed, text};
+    const related = M.relatedLists(parsed.items, parsed.first, parsed.last);
+    if (related.companions?.length) {
+      next.unit = {label: related.label, direction: related.direction, part: related.part, group: related.group};
+      next.companions = related.companions;
+      next.chainRoot = text;
+    }
     if (!persistJob(next, continuing ? cursor : 0, continuing ? serials : freshSerials())) return;
     job = next; if (!continuing) cursor = 0;
     const links = templateLinks(parsed.items);
@@ -326,6 +338,7 @@
     }
     persistDraft(); hideErrors(); renderJob(); $('job-heading')?.focus();
     if (linked) tell(`已自动关联 ${linked} 个完整料号，模板码已更新。`);
+    else if (next.companions?.length) tell(`已生成 ${next.companions.length} 张同类单：${next.companions.map(c => c.direction).join('、')}。`);
     else if (continuing && cursor > 0) tell('扫码顺序相同，已保留进度。若是在处理新的一单，请先重置进度。');
   };
   const jobPanel = $('active-job');
@@ -354,6 +367,60 @@
     if (!loaded) return '读取中';
     return !entry ? '未关联' : hasQr(entry) ? '已配码' : '待配码';
   }
+  function chainPanel() {
+    const section = make('section', 'chain-panel');
+    section.append(make('h3', '', '同类连续单'));
+    const intro = job.unit
+      ? `本单 ${job.unit.label}。已自动生成其余 ${job.companions.length} 张同类单，切换时保留自动编号。`
+      : `已自动生成其余 ${job.companions.length} 张同类单。`;
+    section.append(make('p', 'hint', intro));
+    const list = make('div', 'chain-list');
+    if (job.unit) {
+      const current = make('div', 'chain-row is-current');
+      current.append(make('strong', 'chain-dir', job.unit.direction), make('span', 'chain-name', job.unit.part || ''),
+        make('span', 'badge badge-ok', '当前'));
+      list.append(current);
+    }
+    for (const companion of job.companions) {
+      const row = make('button', 'chain-row'); row.type = 'button';
+      row.append(make('strong', 'chain-dir', companion.direction), make('span', 'chain-name', companion.part || job.unit?.part || ''),
+        make('span', 'tiny', `${companion.count ?? '?'} 件`), icon('arrow'));
+      row.onclick = () => openCompanion(companion);
+      list.append(row);
+    }
+    section.append(list);
+    const texts = make('details', 'chain-texts');
+    texts.append(make('summary', '', `查看生成的清单原文（${job.companions.length}）`));
+    for (const companion of job.companions) {
+      const block = make('div', 'chain-text-block');
+      const head = make('div', 'row wrap');
+      head.append(make('strong', '', companion.label), button('复制原文', 'text', async () =>
+        tell(await copy(companion.text) ? `已复制 ${companion.label}。` : '无法自动复制，请展开后手动选择。')));
+      block.append(head, make('pre', '', companion.text));
+      texts.append(block);
+    }
+    section.append(texts);
+    return section;
+  }
+  async function openCompanion(companion) {
+    if (!job || !companion) return;
+    const parsed = M.parse(companion.text);
+    if (!parsed.items) { tell('这张同类单无法校验，请重新录入本单生成。'); return; }
+    if (cursor > 0 && !isComplete() && !await ask('切换同类单？',
+      `App 中「${job.unit?.label || '当前清单'}」的扫码进度会被清除，不会撤销现场系统的录入。`, '切换并开始')) return;
+    const rest = job.companions.filter(item => item !== companion);
+    const next = {...parsed, text: companion.text, chainRoot: job.chainRoot || job.text,
+      unit: {label: companion.label, direction: companion.direction, part: companion.part}, companions: rest};
+    if (!persistJob(next, 0, freshSerials())) return;
+    job = next; cursor = 0;
+    const links = templateLinks(parsed.items);
+    if (links.length) {
+      try { await saveTemplateLinks(links); }
+      catch (err) { await ask('模板码未自动更新', err.message, '知道了'); }
+    }
+    renderJob(); go('scan');
+    tell(`已切换到 ${companion.label}。`);
+  }
   function renderJob() {
     renderComposer();
     jobPanel.replaceChildren(); jobPanel.hidden = !job;
@@ -371,20 +438,30 @@
     const ready = loaded && pending.size === 0;
     const status = completed ? '已完成' : !loaded ? '料号库未就绪' : problem || (cursor ? '扫码未完成' : '已配齐');
     const badge = make('span', `badge ${completed || ready ? 'badge-ok' : 'badge-warn'}`, status);
-    head.append(title, badge); card.append(head);
+    head.append(title);
+    if (job.unit?.label) head.append(make('span', 'badge badge-unit', job.unit.label));
+    head.append(badge); card.append(head);
     const metrics = make('div', 'metrics');
     for (const [value, label] of [[`${job.first}–${job.last}`, '地址范围'], [`${total}`, '总件数'], [`${cursor}/${total}`, '已确认']]) {
       const m = make('div', 'metric'); m.append(make('strong', '', value), make('small', '', label)); metrics.append(m);
     }
     card.append(metrics);
-    const note = completed ? '如需处理下一单，可直接录入新清单。' : !loaded ? '清单已校验，料号库读取完成后才能开始。'
+    const note = completed
+      ? job.companions?.length ? `本单已完成。下一张同类单：${job.companions[0].label}。` : '如需处理下一单，可直接录入新清单。'
+      : !loaded ? '清单已校验，料号库读取完成后才能开始。'
       : unresolved ? '先关联或新增未识别的料号，再补齐二维码。' : pending.size ? '给以下料号添加二维码后，就可以开始扫码。'
         : cursor ? `下次从地址 ${job.items[cursor].slot} 继续。` : '先核对原单。扫码枪录入成功后，再确认当前件。';
     card.append(make('p', 'job-note', note));
+    if (job.companions?.length) card.append(chainPanel());
     if (completed) {
       const actions = make('div', 'job-actions');
       const record = button('查看完成记录', 'text', startScan); record.disabled = !loaded;
-      actions.append(button('录入下一单', 'tonal', nextDraft, 'plus'), record);
+      if (job.companions?.length) {
+        const followup = job.companions[0];
+        actions.append(button(`扫下一单：${followup.label}`, 'primary', () => openCompanion(followup), 'arrow', true));
+        actions.append(button('录入下一单', 'text', nextDraft, 'plus'));
+      } else actions.append(button('录入下一单', 'tonal', nextDraft, 'plus'));
+      actions.append(record);
       card.append(actions);
     } else if (pending.size) {
       const group = make('div', 'pending-list');
@@ -597,16 +674,22 @@
     if (cursor === total) {
       const card = make('section', 'card empty done'); const symbol = make('div', 'info-icon'); symbol.append(icon('check'));
       const heading = make('h2', '', '清单已确认完毕'); heading.tabIndex = -1;
-      card.append(symbol, heading, make('p', '', `${total} / ${total} 件 · 地址 ${job.first}–${job.last}。请与现场系统核对结果。`));
+      const unit = job.unit?.label ? `${job.unit.label} · ` : '';
+      card.append(symbol, heading, make('p', '', `${unit}${total} / ${total} 件 · 地址 ${job.first}–${job.last}。请与现场系统核对结果。`));
       const actions = make('div', 'row wrap');
-      actions.append(button('录入下一单', 'primary', nextDraft, 'arrow', true), button('返回清单', 'text', () => go('queue')));
+      if (job.companions?.length) {
+        const followup = job.companions[0];
+        actions.append(button(`扫下一单：${followup.label}`, 'primary', () => openCompanion(followup), 'arrow', true));
+        actions.append(button('录入下一单', 'tonal', nextDraft, 'plus'));
+      } else actions.append(button('录入下一单', 'primary', nextDraft, 'arrow', true));
+      actions.append(button('返回清单', 'text', () => go('queue')));
       card.append(actions); root.append(card); $('scan-announcement').textContent = `已手动确认全部 ${total} 件。`;
       return;
     }
     const item = job.items[cursor]; const entry = resolvePart(item.code);
     const top = make('div', 'scan-top'); const slot = make('div'); const label = make('div', 'scan-id');
     slot.append(make('span', 'overline', '料车地址'), make('strong', 'scan-slot', `${item.slot}`));
-    label.append(make('span', 'overline', `第 ${cursor + 1} / ${total} 件`), make('strong', 'mono', entry?.code || item.code));
+    label.append(make('span', 'overline', `${job.unit?.label ? `${job.unit.label} · ` : ''}第 ${cursor + 1} / ${total} 件`), make('strong', 'mono', entry?.code || item.code));
     if (entry && item.code !== entry.code) label.append(make('span', 'tiny mono', item.code));
     top.append(slot, label); root.append(top);
     const progress = make('progress', 'scan-progress'); progress.max = total; progress.value = cursor; progress.setAttribute('aria-label', `已手动确认 ${cursor} / ${total} 件`);
