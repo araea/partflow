@@ -215,10 +215,10 @@
     else $('auto-serial').checked = preferences.autoSerial !== false;
   };
   window.partFlowBack = () => {
-    for (const id of ['confirm-dialog', 'batch-dialog', 'manual-qr-dialog', 'match-dialog', 'edit-dialog']) {
+    for (const id of ['confirm-dialog', 'date-dialog', 'batch-dialog', 'manual-qr-dialog', 'match-dialog', 'edit-dialog']) {
       const dialog = $(id);
       if (!dialog.open) continue;
-      if ((id === 'edit-dialog' && (editBusy || imageBusy)) || (id === 'match-dialog' && matchBusy) || (id === 'batch-dialog' && catalogBusy)) return true;
+      if ((id === 'edit-dialog' && (editBusy || imageBusy)) || (id === 'date-dialog' && dateBusy) || (id === 'match-dialog' && matchBusy) || (id === 'batch-dialog' && catalogBusy)) return true;
       dialog.close('cancel'); return true;
     }
     if (page === 'library' && batchMode) { toggleBatch(false); return true; }
@@ -521,6 +521,12 @@
   const search = $('search');
   const scopeButtons = [...$('catalog-filters').querySelectorAll('button')];
   function discardLibraryURLs() { for (const url of libraryURLs) URL.revokeObjectURL(url); libraryURLs = []; }
+  function ageLabel(iso) {
+    const days = M.daysSince(iso);
+    if (days === null) return '';
+    if (days < 0) return `${-days} 天后`;
+    return days === 0 ? '今天' : `${days} 天前`;
+  }
   function renderCatalogRow({entry, side}, category) {
     const b = make(batchMode ? 'label' : 'button', 'catalog-row'); b.dataset.code = entry.code;
     if (batchMode) {
@@ -542,6 +548,11 @@
     const detail = M.vendorDetails(entry.code)?.label;
     if (detail) label.append(make('span', 'tiny', detail));
     if (entry.note && entry.note !== category) label.append(make('span', 'tiny', entry.note));
+    const date = entry.qrText && M.qrDate(entry.qrText);
+    if (date) {
+      const days = M.daysSince(date.iso);
+      label.append(make('span', `tiny date-meta${days != null && days > 30 ? ' is-stale' : ''}`, `生产 ${date.iso} · ${ageLabel(date.iso)}`));
+    }
     if (!batchMode) b.append(thumb);
     b.append(label, make('span', `badge ${entry.templateQr ? 'badge-template' : ready ? 'badge-ok' : 'badge-warn'}`, entry.templateQr ? '模板码' : entry.qrText ? '已配码' : entry.image ? '原图' : '待配码'));
     return b;
@@ -813,11 +824,18 @@
     $('edit-template-note').hidden = !editEntry?.templateQr || editQrText !== null;
     $('edit-legacy-note').hidden = !editEntry?.image;
     $('reuse-image').hidden = !editEntry?.image || editQrText !== null;
+    const dateInfo = shownText && M.qrDate(shownText);
+    $('edit-date').hidden = !dateInfo;
+    $('edit-date-hint').hidden = !dateInfo;
+    if (dateInfo) {
+      const days = M.daysSince(dateInfo.iso);
+      $('edit-date-hint').textContent = `当前生产日期 ${dateInfo.iso} · ${ageLabel(dateInfo.iso)}${days > 30 ? '。日期较旧时，可直接修改或到料号库批量更新。' : '。'}`;
+    }
     editLock();
   }
   function fieldError(detail) { $('edit-error').textContent = detail; $('edit-error').hidden = !detail; }
   function editLock() {
-    for (const id of ['delete-code', 'manual-qr', 'pick-image', 'reuse-image', 'edit-close']) $(id).disabled = editBusy || imageBusy;
+    for (const id of ['delete-code', 'manual-qr', 'edit-date', 'pick-image', 'reuse-image', 'edit-close']) $(id).disabled = editBusy || imageBusy;
     $('save-code').disabled = editBusy || imageBusy || previewState !== 'ready';
     const status = $('edit-qr-status');
     const message = imageBusy ? '正在读取并识别二维码…'
@@ -856,6 +874,7 @@
       : '可键入或粘贴完整原文。请核对大小写、空格和 # 等符号。';
     manualDialog.showModal(); manualText.focus();
   };
+  $('edit-date').onclick = () => openManualDate(editEntry, shownQrText(), $('edit-date'));
   manualDialog.addEventListener('close', () => { if (!manualDialog.open) fillManual(''); });
   $('manual-qr-cancel').onclick = () => manualDialog.close();
   manualText.oninput = () => {
@@ -1008,13 +1027,14 @@
     $('batch-tools').hidden = !active;
     $('batch-toggle').textContent = active ? '完成管理' : '批量管理';
     $('batch-toggle').setAttribute('aria-expanded', String(active));
-    $('batch-toggle').disabled = $('add-code').disabled = !loaded || catalogBusy;
+    $('batch-toggle').disabled = $('add-code').disabled = $('date-all').disabled = !loaded || catalogBusy || !catalog.size;
     $('add-code').hidden = active;
     const count = selectedCodes.size;
     const visibleSelected = visibleCodes.filter(code => selectedCodes.has(code)).length;
     $('batch-count').textContent = `已选 ${count} 条${count > visibleSelected ? `（${count - visibleSelected} 条不在当前结果）` : ''}`;
     $('batch-select-visible').disabled = catalogBusy || !visibleCodes.length || visibleSelected === visibleCodes.length;
     $('batch-unselect').disabled = catalogBusy || !count;
+    $('batch-dates').disabled = catalogBusy || !count;
     $('batch-delete').disabled = catalogBusy || !count;
     $('batch-clear').disabled = catalogBusy || !catalog.size;
     for (const id of ['batch-restore', 'batch-add', 'batch-add-cancel', 'batch-apply']) $(id).disabled = catalogBusy;
@@ -1095,6 +1115,169 @@
       })) { done = true; batchDialog.close(); tell(`${summary}。`); }
     } catch (err) { batchError(err.message); }
     finally { setCatalogBusy(false); if (done) $('batch-add').focus({preventScroll: true}); else if (batchDialog.open) batchText.focus(); }
+  };
+  const dateDialog = $('date-dialog'), dateValue = $('date-value');
+  let dateMode = 'batch', dateTargets = [], dateRows = [], dateTrigger = null, dateBusy = false, manualBase = '';
+  const dateBaseText = entry => latestQrText(entry) ?? entry.qrText;
+  function dateError(text) {
+    $('date-error').textContent = text; $('date-error').hidden = !text;
+    dateValue.setAttribute('aria-describedby', text ? 'date-help date-error' : 'date-help');
+    if (text) dateValue.setAttribute('aria-invalid', 'true'); else dateValue.removeAttribute('aria-invalid');
+  }
+  function setSegment(group, active) {
+    for (const button of group.querySelectorAll('.seg-btn')) button.setAttribute('aria-pressed', String(button === active));
+  }
+  function setDateLock(value) {
+    dateBusy = value;
+    for (const button of dateDialog.querySelectorAll('button')) button.disabled = value;
+    dateValue.disabled = value;
+    if (!value && dateDialog.open) {
+      if (dateMode === 'batch') updateBatchDates(); else renderManualDate();
+    }
+  }
+  function openBatchDates(entries, trigger, scope) {
+    if (!loaded || catalogBusy || dateDialog.open) return;
+    dateMode = 'batch'; dateTargets = [...entries]; dateRows = []; dateTrigger = trigger || document.activeElement;
+    $('date-manual').hidden = true; $('date-batch').hidden = false; $('date-reroll').hidden = false;
+    $('date-apply-label').textContent = '应用新日期';
+    $('date-title').textContent = scope === 'all' ? '更新全部生产日期' : '更新所选生产日期';
+    $('date-help').textContent = scope === 'all'
+      ? `为料号库中的 ${dateTargets.length} 条料号检查生产日期。只改 #T 后的日期，零件号、序号和供应商保持不变。`
+      : `为选中的 ${dateTargets.length} 条料号检查生产日期。只改 #T 后的日期，零件号、序号和供应商保持不变。`;
+    $('date-window').querySelectorAll('.seg-btn').forEach(button => button.onclick = () => {
+      if (dateBusy) return;
+      setSegment($('date-window'), button); dateWindow = Number(button.dataset.window); updateBatchDates();
+    });
+    $('date-threshold').querySelectorAll('.seg-btn').forEach(button => button.onclick = () => {
+      if (dateBusy) return;
+      setSegment($('date-threshold'), button);
+      dateThreshold = button.dataset.threshold === 'all' ? 'all' : Number(button.dataset.threshold);
+      updateBatchDates();
+    });
+    setSegment($('date-window'), $('date-window').querySelector('[data-window="30"]'));
+    setSegment($('date-threshold'), $('date-threshold').querySelector('[data-threshold="30"]'));
+    dateWindow = 30; dateThreshold = 30; dateError(''); updateBatchDates();
+    dateDialog.showModal();
+    requestAnimationFrame(() => $('date-window').querySelector('[aria-pressed="true"]')?.focus({preventScroll: true}));
+  }
+  function updateBatchDates() {
+    if (dateMode !== 'batch') return;
+    const threshold = dateThreshold === 'all' ? null : Number(dateThreshold);
+    const plan = M.datePlan(dateTargets, {thresholdDays: threshold, windowDays: dateWindow, textOf: dateBaseText});
+    dateRows = plan.rows;
+    const list = $('date-preview'); list.replaceChildren();
+    for (const row of plan.rows.slice(0, 120)) {
+      const li = make('li');
+      const details = make('div', 'date-item');
+      details.append(make('strong', 'mono date-code', row.entry.code));
+      if (row.entry.note) details.append(make('span', 'tiny', row.entry.note));
+      const shift = make('div', 'date-shift');
+      shift.append(make('span', 'date-old', row.oldIso), make('span', 'date-arrow', '→'),
+        make('span', 'date-new', row.iso), make('span', 'tiny', ageLabel(row.iso)));
+      li.append(details, shift); list.append(li);
+    }
+    const count = plan.rows.length;
+    $('date-count').textContent = count ? `将更新 ${count} 条` : '没有需要更新的日期';
+    $('date-count').className = `badge ${count ? 'badge-ok' : 'badge-warn'}`;
+    const skipped = [plan.tooNew && `${plan.tooNew} 条较新`, plan.noDate && `${plan.noDate} 条无日期或格式不支持`].filter(Boolean);
+    const notes = [];
+    if (skipped.length) notes.push(`跳过 ${skipped.join('、')}。`);
+    if (count > 120) notes.push(`预览显示前 120 条，其余同样按范围更新。`);
+    if (!count && !plan.candidates) notes.push('所选料号没有可识别的 #T 生产日期。需要带 #T 日期、#V 供应商的标签原文。');
+    else if (!count) notes.push('可放宽旧日期门槛，或选择「全部」后再更新。');
+    $('date-preview-note').textContent = notes.join(' ');
+    $('date-apply').disabled = dateBusy || !count;
+    $('date-reroll').disabled = dateBusy || !plan.candidates;
+  }
+  function openManualDate(entry, base, trigger) {
+    if (!base || dateDialog.open) return;
+    const info = M.qrDate(base);
+    if (!info) {
+      fieldError('当前二维码没有可识别的生产日期，请用「手动输入原文」修改。');
+      return;
+    }
+    dateMode = 'manual'; manualBase = base; dateTrigger = trigger || document.activeElement;
+    $('date-title').textContent = '修改生产日期';
+    $('date-help').textContent = `${entry?.code || '当前料号'} · 只改日期，零件号、序号和供应商保持不变。保存料号后才会写入料号库。`;
+    $('date-manual').hidden = false; $('date-batch').hidden = true; $('date-reroll').hidden = true;
+    $('date-apply-label').textContent = '应用日期';
+    dateValue.max = M.todayIso(); dateValue.value = info.iso;
+    dateError(''); renderManualDate();
+    dateDialog.showModal();
+    requestAnimationFrame(() => dateValue.focus({preventScroll: true}));
+  }
+  function renderManualDate() {
+    if (dateMode !== 'manual') return;
+    const iso = M.validIsoDate(dateValue.value), today = M.todayIso();
+    const preview = $('date-manual-preview'); preview.replaceChildren();
+    for (const button of dateDialog.querySelectorAll('.quick-date')) {
+      button.setAttribute('aria-pressed', String(M.shiftIso(today, -Number(button.dataset.days)) === iso));
+    }
+    if (!iso) { dateError('请选择有效的生产日期。'); $('date-apply').disabled = true; return; }
+    if (iso > today) { dateError('生产日期不能晚于今天。'); $('date-apply').disabled = true; return; }
+    const info = M.qrDate(manualBase), next = M.withQrDate(manualBase, iso);
+    if (!info || !next) { dateError('无法修改这个日期，请用「手动输入原文」。'); $('date-apply').disabled = true; return; }
+    dateError('');
+    const shift = make('div', 'date-shift');
+    shift.append(make('span', 'date-old', info.iso), make('span', 'date-arrow', '→'),
+      make('span', 'date-new', next ? iso : info.iso), make('span', 'tiny', ageLabel(iso)));
+    preview.append(shift, make('pre', 'qr-text', next));
+    if (info.iso === iso) preview.prepend(make('p', 'hint', '日期没有变化。'));
+    $('date-apply').disabled = dateBusy;
+  }
+  async function applyDateRows() {
+    if (dateBusy || !dateRows.length) return;
+    setDateLock(true); dateError('');
+    let done = false;
+    try {
+      const merged = new Map(catalog), writes = [];
+      for (const row of dateRows) {
+        const existing = catalog.get(row.entry.code);
+        if (!existing || !M.validQrText(row.text)) continue;
+        const next = {...existing, qrText: row.text};
+        if (existing.templateQr) next.templateQr = true;
+        writes.push(next); merged.set(next.code, next);
+      }
+      if (!writes.length) throw new Error('没有可保存的日期更改。');
+      if (await commitCatalog([...merged.values()], s => { for (const entry of writes) s.put(entry); })) {
+        done = true;
+        dateDialog.close();
+        tell(`已更新 ${writes.length} 条料号的生产日期。`);
+      }
+    } catch (err) { dateError(err.message || '无法保存日期更新，请检查本机存储空间。'); }
+    finally { setDateLock(false); if (done) dateTrigger?.focus?.({preventScroll: true}); }
+  }
+  function applyManualDate() {
+    const iso = M.validIsoDate(dateValue.value);
+    if (!iso || iso > M.todayIso()) { dateError(!iso ? '请选择有效的生产日期。' : '生产日期不能晚于今天。'); return; }
+    const next = M.withQrDate(manualBase, iso);
+    if (!next || !editDialog.open) { dateError('无法应用日期，请重新打开编辑窗口。'); return; }
+    dateDialog.close();
+    editQrText = next; previewEdit(); $('edit-qr-summary').focus();
+    tell('已填入新的生产日期，点「保存料号」后生效。');
+  }
+  $('date-all').onclick = () => openBatchDates([...catalog.values()], $('date-all'), 'all');
+  $('batch-dates').onclick = () => {
+    const entries = [...selectedCodes].map(code => catalog.get(code)).filter(Boolean);
+    openBatchDates(entries, $('batch-dates'), 'selected');
+  };
+  $('date-close').onclick = $('date-cancel').onclick = () => { if (!dateBusy) dateDialog.close('cancel'); };
+  dateDialog.addEventListener('cancel', event => { if (dateBusy) event.preventDefault(); });
+  dateDialog.addEventListener('close', () => {
+    dateRows = []; dateTargets = []; manualBase = '';
+    if (!dateBusy) dateTrigger?.focus?.({preventScroll: true});
+  });
+  dateValue.oninput = renderManualDate;
+  for (const button of dateDialog.querySelectorAll('.quick-date')) button.onclick = () => {
+    if (dateBusy) return;
+    dateValue.value = M.shiftIso(M.todayIso(), -Number(button.dataset.days));
+    renderManualDate(); dateValue.focus();
+  };
+  $('date-reroll').onclick = () => { if (!dateBusy) updateBatchDates(); };
+  $('date-form').onsubmit = event => {
+    event.preventDefault();
+    if (dateBusy || !dateDialog.open) return;
+    if (dateMode === 'manual') applyManualDate(); else applyDateRows();
   };
   $('copy-prompt').onclick = async () => tell(await copy(promptText) ? '已复制提示词。' : '无法自动复制，可展开后手动选择。');
   function dataURL(blob) {

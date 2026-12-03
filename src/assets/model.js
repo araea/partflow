@@ -65,6 +65,141 @@
     const digits = String(next + offset).padStart(template.width, '0');
     return {text: template.prefix + digits + template.suffix, sequence: {start, count: count + 1, swap}};
   }
+  const pad2 = value => String(value).padStart(2, '0');
+  function validYmd(year, month, day) {
+    if (![year, month, day].every(Number.isInteger)) return false;
+    if (year < 1900 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+    const calendar = new Date(0);
+    calendar.setUTCFullYear(year, month - 1, day);
+    return calendar.getUTCMonth() === month - 1 && calendar.getUTCDate() === day;
+  }
+  const isoOf = (year, month, day) => `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`;
+  function numericQrDate(token) {
+    if (!/^\d+$/.test(token)) return null;
+    if (token.length >= 8) {
+      const year = Number(token.slice(0, 4)), month = Number(token.slice(4, 6)), day = Number(token.slice(6, 8));
+      if (validYmd(year, month, day)) return {format: 'yyyymmdd', year, month, day, width: 8};
+    }
+    if (token.length >= 6) {
+      const year = 2000 + Number(token.slice(0, 2)), month = Number(token.slice(2, 4)), day = Number(token.slice(4, 6));
+      if (validYmd(year, month, day)) return {format: 'yymmdd', year, month, day, width: 6};
+    }
+    return null;
+  }
+  function slashQrDate(token) {
+    const parts = token.split('/');
+    if (parts.length !== 3 || parts.some(part => !/^\d{1,4}$/.test(part))) return null;
+    const [shortYear, month, day] = parts.map(Number);
+    const yearWidth = parts[0].length;
+    if (yearWidth !== 2 && yearWidth !== 4) return null;
+    const year = yearWidth === 2 ? 2000 + shortYear : shortYear;
+    if (!validYmd(year, month, day)) return null;
+    return {
+      format: 'slash', year, month, day, width: token.length, yearWidth,
+      padMonth: parts[1].length === 2, padDay: parts[2].length === 2
+    };
+  }
+  // Read the #T date even when the label has no serial field (for example Qiaoluming).
+  function qrDate(text) {
+    const match = labelFields(text);
+    if (!match) return null;
+    const [, leading, part, token, vendor] = match;
+    const parsed = token.includes('/') ? slashQrDate(token) : numericQrDate(token);
+    if (!parsed) return null;
+    const start = leading.length + part.length + 2;
+    return {
+      ...parsed, token, part, vendor, start,
+      end: start + (parsed.format === 'slash' ? token.length : parsed.width),
+      iso: isoOf(parsed.year, parsed.month, parsed.day)
+    };
+  }
+  function validIsoDate(value) {
+    const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(typeof value === 'string' ? value.trim() : '');
+    if (!match) return null;
+    const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+    return validYmd(year, month, day) ? isoOf(year, month, day) : null;
+  }
+  // Replace only the date token and keep serial digits, part number, vendor and whitespace.
+  function withQrDate(text, value) {
+    const info = qrDate(text), iso = validIsoDate(value);
+    if (!info || !iso) return null;
+    const [year, month, day] = iso.split('-').map(Number);
+    let token;
+    if (info.format === 'yymmdd') token = pad2(year % 100) + pad2(month) + pad2(day);
+    else if (info.format === 'yyyymmdd') token = String(year).padStart(4, '0') + pad2(month) + pad2(day);
+    else token = `${info.yearWidth === 2 ? pad2(year % 100) : String(year).padStart(4, '0')}/${info.padMonth ? pad2(month) : month}/${info.padDay ? pad2(day) : day}`;
+    return text.slice(0, info.start) + token + text.slice(info.end);
+  }
+  function todayIso(now = new Date()) {
+    return isoOf(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  }
+  function daysSince(iso, now = new Date()) {
+    const value = validIsoDate(iso);
+    if (!value) return null;
+    return dayNumber(todayIso(now)) - dayNumber(value);
+  }
+  function shiftIso(iso, days) {
+    const value = validIsoDate(iso);
+    if (!value || !Number.isInteger(days)) return null;
+    const [year, month, day] = value.split('-').map(Number);
+    const calendar = new Date(0);
+    calendar.setUTCFullYear(year, month - 1, day + days);
+    return isoOf(calendar.getUTCFullYear(), calendar.getUTCMonth() + 1, calendar.getUTCDate());
+  }
+  const dayNumber = iso => Math.floor(Date.UTC(...iso.split('-').map((part, i) => i === 1 ? Number(part) - 1 : Number(part))) / 86400000);
+  function randomUnit(random) {
+    const value = Number(random());
+    return Number.isFinite(value) ? Math.min(Math.max(value, 0), 0.999999999) : 0;
+  }
+  // Spread new dates across the chosen window instead of putting every material on one day.
+  function datePlan(entries, options = {}) {
+    const {today = new Date(), thresholdDays = 30, windowDays = 30, random = Math.random, textOf = entry => entry?.qrText} = options;
+    const nowIso = todayIso(today), nowDay = dayNumber(nowIso);
+    const span = Math.max(0, Math.floor(Number(windowDays) || 0));
+    const groups = [];
+    let noDate = 0, tooNew = 0;
+    for (const entry of entries) {
+      if (!entry) continue;
+      const text = textOf(entry);
+      const info = typeof text === 'string' ? qrDate(text) : null;
+      if (!info) { noDate++; continue; }
+      const age = nowDay - dayNumber(info.iso);
+      if (thresholdDays !== null && thresholdDays !== undefined && age <= thresholdDays) { tooNew++; continue; }
+      groups.push({entry, info, text, age});
+    }
+    if (!groups.length) return {rows: [], candidates: 0, noDate, tooNew, unchanged: 0, windowDays: span, today: nowIso};
+    const pool = [];
+    for (let copy = 0, copies = Math.ceil(groups.length / (span + 1)); copy < copies; copy++) {
+      for (let offset = 0; offset <= span; offset++) pool.push(offset);
+    }
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(randomUnit(random) * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const rows = [];
+    let unchanged = 0;
+    for (let i = 0; i < groups.length; i++) {
+      const {entry, info, text, age} = groups[i];
+      let offset = null;
+      // Swap the date with a later slot when the draw would leave this material unchanged.
+      for (let k = i; k < pool.length; k++) {
+        if (shiftIso(nowIso, -pool[k]) !== info.iso) {
+          offset = pool[k];
+          if (k !== i) [pool[i], pool[k]] = [pool[k], pool[i]];
+          break;
+        }
+      }
+      for (let attempt = 0; offset === null && attempt < 16; attempt++) {
+        const candidate = Math.floor(randomUnit(random) * (span + 1));
+        if (shiftIso(nowIso, -candidate) !== info.iso) offset = candidate;
+      }
+      if (offset === null) { unchanged++; continue; }
+      const iso = shiftIso(nowIso, -offset), next = withQrDate(text, iso);
+      if (!next) { noDate++; continue; }
+      rows.push({entry, text: next, oldIso: info.iso, iso, daysAgo: offset, age});
+    }
+    return {rows, candidates: groups.length, noDate, tooNew, unchanged, windowDays: span, today: nowIso};
+  }
   const MAX_BACKUP = 64 * 1024 * 1024;
   const codePattern = /^[A-Z0-9][A-Z0-9._/-]{0,63}$/;
   const codeOf = (s) => s.normalize('NFKC').trim().toUpperCase();
@@ -456,7 +591,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, codeMeta, relatedLists, relatedPartCodes, templateLinks, partGroups, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, replacePart, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, codeMeta, relatedLists, relatedPartCodes, templateLinks, partGroups, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, replacePart, qrDate, withQrDate, validIsoDate, todayIso, daysSince, shiftIso, datePlan, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

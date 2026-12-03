@@ -344,3 +344,78 @@ test('templateLinks refuses conflicting prefixes for the same direction', () => 
     {slot: 2, code: '6608213006BD7'}
   ], exact), []);
 });
+
+test('production dates are read and replaced for fog, Wuchan and Qiaoluming labels', () => {
+  const cases = [
+    ['66087632614#T261011000080#V576075#', '2026-10-11', '66087632614#T261203000080#V576075#'],
+    [' P6608382495BD7#T2026112602626#V574452# ', '2026-11-26', ' P6608382495BD7#T2026120302626#V574452# '],
+    ['P6608692826BD7#T2026/10/5#V280088#', '2026-10-05', 'P6608692826BD7#T2026/12/3#V280088#'],
+    ['P6608692826BD7#T2026/10/05#V280088#', '2026-10-05', 'P6608692826BD7#T2026/12/03#V280088#']
+  ];
+  for (const [text, iso, next] of cases) {
+    const info = M.qrDate(text);
+    assert.equal(info?.iso, iso, text);
+    assert.equal(M.withQrDate(text, '2026-12-03'), next);
+  }
+  assert.equal(M.withQrDate('66087632614#T261012000080#V576075#', '2026-12-03'),
+    '66087632614#T261203000080#V576075#', 'serial stays byte-for-byte');
+  for (const bad of ['66087632614#T261232000080#V576075#', '66087632614#T261012000080#V576075#X', 'T261012']) {
+    assert.equal(M.qrDate(bad), null, bad);
+  }
+  assert.equal(M.withQrDate('66087632614#T261012000080#V576075#', '2026-02-30'), null);
+  assert.equal(M.validIsoDate('2026-2-3'), '2026-02-03');
+  assert.equal(M.validIsoDate('2026-02-30'), null);
+});
+
+test('date plan only refreshes old labels and spreads new dates around today', () => {
+  const entries = M.seeds();
+  let state = 7;
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const plan = M.datePlan(entries, {
+    today: new Date(2026, 11, 3), thresholdDays: 30, windowDays: 30, random
+  });
+  assert.equal(plan.today, '2026-12-03');
+  assert.ok(plan.rows.length > 0);
+  assert.equal(plan.candidates, plan.rows.length + plan.unchanged);
+  assert.equal(plan.noDate, 0);
+  const newDays = new Set(plan.rows.map(row => row.iso));
+  assert.ok(newDays.size > Math.min(10, plan.rows.length), 'dates should not all collapse to one day');
+  for (const row of plan.rows) {
+    assert.notEqual(row.iso, row.oldIso);
+    assert.ok(row.daysAgo >= 0 && row.daysAgo <= 30, row.daysAgo);
+    assert.equal(M.qrDate(row.text)?.iso, row.iso);
+    assert.equal(M.qrDate(row.text)?.part, M.qrDate(row.entry.qrText)?.part);
+  }
+  const recent = M.datePlan(entries, {
+    today: new Date(2026, 11, 3), thresholdDays: 30, windowDays: 7, random
+  });
+  assert.ok(recent.rows.every(row => row.daysAgo <= 7));
+  const all = M.datePlan([{code: 'A', qrText: 'P3006BD7#T2026120300001#V574452#'}], {
+    today: new Date(2026, 11, 3), thresholdDays: null, windowDays: 30, random: () => 0
+  });
+  assert.equal(all.rows.length, 1);
+  assert.equal(all.rows[0].iso, '2026-12-02', 'today is swapped out for a real change');
+});
+
+test('date plan skips labels without a date and accepts a latest-code text source', () => {
+  const entries = [
+    {code: 'A', qrText: null},
+    {code: 'B', qrText: 'not a label'},
+    {code: 'C', qrText: '66087632614#T261012000080#V576075#'},
+    {code: 'D', qrText: 'P6608692826BD7#T2026/10/5#V280088#'}
+  ];
+  const plan = M.datePlan(entries, {
+    today: new Date(2026, 11, 3), thresholdDays: 10, windowDays: 30, random: () => 0.25,
+    textOf: entry => entry.code === 'C' ? '66087632614#T261120000081#V576075#' : entry.qrText
+  });
+  assert.equal(plan.noDate, 2);
+  assert.deepEqual(plan.rows.map(row => row.entry.code), ['C', 'D']);
+  assert.equal(plan.rows[0].oldIso, '2026-11-20');
+  assert.match(plan.rows[0].text, /#T\d{6}000081#/, 'a text source outside the stored entry is used');
+  assert.notEqual(plan.rows[0].text, '66087632614#T261120000081#V576075#');
+  const empty = M.datePlan([{code: 'A', qrText: '66087632614#T261201000080#V576075#'}], {
+    today: new Date(2026, 11, 3), thresholdDays: 30, windowDays: 30, random: () => 0
+  });
+  assert.equal(empty.rows.length, 0);
+  assert.equal(empty.tooNew, 1);
+});

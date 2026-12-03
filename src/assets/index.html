@@ -33,6 +33,8 @@
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5m0-8h.01"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12m-5-5 5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.6"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9.5h17M8 13h2m3 0h2m-7 4h2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></symbol>
   </svg>
   <a class="skip" href="#main">跳到主要内容</a>
   <div class="app-shell">
@@ -66,7 +68,7 @@
       </section>
       <section id="page-library" class="page" aria-labelledby="library-title" hidden>
         <header class="subhero library-hero">
-          <div class="subhero-row"><div><span class="overline">本机资料</span><h1 id="library-title" tabindex="-1">料号库</h1></div><div class="row wrap library-actions" role="group" aria-label="料号库操作"><button class="btn" id="batch-toggle" type="button" aria-expanded="false" aria-controls="batch-tools" disabled>批量管理</button><button class="btn" id="add-code" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新增料号</button></div></div>
+          <div class="subhero-row"><div><span class="overline">本机资料</span><h1 id="library-title" tabindex="-1">料号库</h1></div><div class="row wrap library-actions" role="group" aria-label="料号库操作"><button class="btn" id="date-all" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>更新日期</button><button class="btn" id="batch-toggle" type="button" aria-expanded="false" aria-controls="batch-tools" disabled>批量管理</button><button class="btn" id="add-code" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新增料号</button></div></div>
           <p>查找料号和二维码。「模板码」的零件号先占位，清单匹配完整料号后自动更新。</p>
         </header>
         <div class="library-tools" role="search" aria-label="查找料号">
@@ -81,8 +83,8 @@
         </div>
         <section id="batch-tools" class="card batch-tools" aria-labelledby="batch-title" hidden>
           <header><h2 id="batch-title">批量管理</h2><p id="batch-count" class="badge badge-ok" role="status" aria-atomic="true"></p></header>
-          <p class="hint">勾选要删除的条目。搜索或换筛选条件不会清除已选条目。</p>
-          <div class="row wrap batch-actions" role="group" aria-label="选中条目"><button class="btn tonal" id="batch-select-visible" type="button">全选当前结果</button><button class="btn text" id="batch-unselect" type="button">取消全选</button><button class="btn danger" id="batch-delete" type="button">删除所选</button></div>
+          <p class="hint">勾选条目后可批量更新生产日期或删除。搜索或换筛选条件不会清除已选条目。</p>
+          <div class="row wrap batch-actions" role="group" aria-label="选中条目"><button class="btn tonal" id="batch-select-visible" type="button">全选当前结果</button><button class="btn text" id="batch-unselect" type="button">取消全选</button><button class="btn tonal" id="batch-dates" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>更新所选日期</button><button class="btn danger" id="batch-delete" type="button">删除所选</button></div>
           <div class="row wrap batch-actions" role="group" aria-label="整个料号库"><button class="btn tonal" id="batch-add" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>批量添加或补码</button><button class="btn outline" id="batch-restore" type="button">恢复内置数据</button><button class="btn danger" id="batch-clear" type="button">清空料号库</button></div>
         </section>
         <p id="catalog-count" class="catalog-count" role="status" aria-atomic="true"></p>
@@ -95,7 +97,7 @@
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>扫码显示</h2><p id="boost-help">显示二维码时保持屏幕常亮。扫完、退出扫码或切到后台后，会恢复系统亮度。</p><label class="toggle-row" for="boost"><span>扫码时提高屏幕亮度</span><input type="checkbox" id="boost" role="switch" aria-describedby="boost-help" checked></label></div></section>
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>二维码序号</h2><p id="auto-serial-help">雾灯只更换日期后的六位序号，物产更换五位；乔路铭保持原样。已确认的码会保留，开关只影响尚未分配的件。若要求记录实物序列号，请扫实物。</p><label class="toggle-row" for="auto-serial"><span>自动编号</span><input type="checkbox" id="auto-serial" role="switch" aria-describedby="auto-serial-help" checked></label></div></section>
         <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用固定二维码替代。</p></aside>
-        <p class="version">顺码 1.9.1 <span>／</span> 料号、二维码和清单仅存本机</p>
+        <p class="version">顺码 1.10.0 <span>／</span> 料号、二维码和清单仅存本机</p>
       </section>
       <section id="page-scan" class="page scan-page" aria-labelledby="scan-title" hidden>
         <header class="scan-bar"><button type="button" class="btn tonal" id="exit-scan"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>清单</button><h1 id="scan-title" tabindex="-1">扫码模式</h1><button type="button" class="btn text" id="undo">回退</button></header>
@@ -120,8 +122,10 @@
         <p class="hint">标签太小、照片识别不到？可直接输入二维码原文。</p>
         <div class="row wrap qr-actions">
           <button class="btn tonal" id="manual-qr" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>手动输入原文</button>
+          <button class="btn tonal" id="edit-date" type="button" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>修改生产日期</button>
           <button class="btn outline" id="pick-image" type="button"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>从照片识别</button>
         </div>
+        <p class="hint" id="edit-date-hint" hidden></p>
         <button class="btn text full" id="reuse-image" type="button" hidden>识别已存原图</button>
         <p class="hint" id="edit-template-note" hidden>这是根据示例生成的模板码，零件号暂用占位。清单中出现完整料号并匹配后会自动替换。</p>
         <p class="hint" id="edit-legacy-note" hidden>旧原图可继续扫码，核对新码并保存后才会替换。</p>
@@ -167,6 +171,50 @@
       <textarea id="batch-text" rows="6" maxlength="256000" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="batch-help" placeholder="料号 | 备注 | 二维码原文"></textarea>
       <p class="form-error" id="batch-error" role="alert" hidden></p>
       <div class="row sheet-actions"><button class="btn text" id="batch-add-cancel" type="button">取消</button><button class="btn primary" id="batch-apply" type="submit">核对批次</button></div>
+    </form>
+  </dialog>
+  <dialog id="date-dialog" aria-labelledby="date-title" aria-describedby="date-help">
+    <form class="sheet date-sheet" id="date-form" novalidate>
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <header class="sheet-header"><div><div class="overline">生产批次</div><h2 id="date-title" tabindex="-1">更新生产日期</h2></div><button class="btn icon-btn tonal" type="button" id="date-close" aria-label="关闭日期更新"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <p class="hint date-help" id="date-help"></p>
+      <section id="date-manual" class="date-section" aria-labelledby="date-manual-title" hidden>
+        <h3 id="date-manual-title">指定日期</h3>
+        <label class="date-field" for="date-value">新的生产日期<input type="date" id="date-value" required></label>
+        <div class="quick-dates" role="group" aria-label="常用日期">
+          <button type="button" class="quick-date" data-days="0">今天</button>
+          <button type="button" class="quick-date" data-days="3">3 天前</button>
+          <button type="button" class="quick-date" data-days="7">7 天前</button>
+          <button type="button" class="quick-date" data-days="30">30 天前</button>
+        </div>
+        <div class="date-preview-card" id="date-manual-preview" aria-live="polite"></div>
+      </section>
+      <section id="date-batch" class="date-section" aria-labelledby="date-batch-title" hidden>
+        <h3 id="date-batch-title" class="sr-only">批量更新选项</h3>
+        <fieldset class="date-fieldset">
+          <legend>新日期范围</legend>
+          <p class="hint">每个料号会落在范围内的不同日期，避免整库同一天。</p>
+          <div class="segmented" role="group" aria-label="新日期范围" id="date-window">
+            <button type="button" class="seg-btn" data-window="7" aria-pressed="false">近 7 天</button>
+            <button type="button" class="seg-btn" data-window="30" aria-pressed="true">近 30 天</button>
+            <button type="button" class="seg-btn" data-window="90" aria-pressed="false">近 90 天</button>
+          </div>
+        </fieldset>
+        <fieldset class="date-fieldset">
+          <legend>只更新早于</legend>
+          <div class="segmented" role="group" aria-label="旧日期门槛" id="date-threshold">
+            <button type="button" class="seg-btn" data-threshold="30" aria-pressed="true">30 天</button>
+            <button type="button" class="seg-btn" data-threshold="60" aria-pressed="false">60 天</button>
+            <button type="button" class="seg-btn" data-threshold="90" aria-pressed="false">90 天</button>
+            <button type="button" class="seg-btn" data-threshold="all" aria-pressed="false">全部</button>
+          </div>
+        </fieldset>
+        <div class="date-preview-head"><h3>预览</h3><p id="date-count" class="badge" role="status" aria-live="polite" aria-atomic="true"></p></div>
+        <ol id="date-preview" class="date-preview" aria-label="生产日期更新预览"></ol>
+        <p class="hint" id="date-preview-note"></p>
+      </section>
+      <p class="form-error" id="date-error" role="alert" hidden></p>
+      <div class="row sheet-actions date-actions"><button class="btn text" id="date-cancel" type="button">取消</button><button class="btn outline" id="date-reroll" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>重新摇号</button><button class="btn primary" id="date-apply" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span id="date-apply-label">应用新日期</span></button></div>
     </form>
   </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">

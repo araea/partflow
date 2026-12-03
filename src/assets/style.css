@@ -261,6 +261,43 @@ dialog::backdrop { background: #11140eb5; }
 .confirm-sheet { padding-top: 16px; }
 .confirm-sheet p { color: var(--muted); margin-top: 8px; overflow-wrap: anywhere; }
 .form-error { margin-top: 8px; font-size: .86rem; font-weight: 650; }
+.catalog-text .date-meta { margin-top: 2px; font-variant-numeric: tabular-nums; }
+.catalog-text .date-meta.is-stale { color: var(--warm-ink); font-weight: 680; }
+.date-sheet { display: grid; gap: 2px; }
+.date-help { margin-bottom: 10px; }
+.date-section { display: grid; gap: 12px; margin-block: 4px 8px; }
+.date-section > h3 { font-size: 1rem; }
+.date-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.date-fieldset legend { padding: 0; font-weight: 740; }
+.date-fieldset .hint { margin-block: 3px 6px; }
+.segmented { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 18px; background: var(--layer); }
+.seg-btn { flex: 1 1 4.6rem; min-height: 48px; padding: 6px 10px; border: 1px solid transparent; border-radius: 14px; background: transparent; color: var(--muted); font-weight: 720; transition: border-radius .17s cubic-bezier(.21,.8,.35,1), background-color .17s ease, color .17s ease; }
+.seg-btn[aria-pressed="true"] { border-radius: 24px; background: var(--tonal); color: var(--on-tonal); }
+.seg-btn:active:not(:disabled) { border-radius: 9px; }
+.date-field { display: block; font-weight: 700; }
+.date-field input { margin-top: 4px; min-height: 52px; font: 750 1.05rem/1.3 var(--mono); }
+.quick-dates { display: flex; flex-wrap: wrap; gap: 5px; }
+.quick-date { min-height: 44px; padding: 5px 13px; border: 1px solid var(--line); border-radius: 100px; background: var(--surface); color: var(--ink); font-size: .9rem; font-weight: 700; transition: border-radius .17s ease, background-color .17s ease; }
+.quick-date[aria-pressed="true"] { border-color: transparent; border-radius: 16px; background: var(--tonal); color: var(--on-tonal); }
+.date-preview-card { display: grid; gap: 6px; padding: 10px; border-radius: 18px; background: var(--layer); }
+.date-preview-card:empty { display: none; }
+.date-preview-card .qr-text { max-height: 7rem; }
+.date-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.date-preview-head h3 { font-size: 1rem; }
+.date-preview { max-height: 15rem; margin: 0; padding: 0; overflow: auto; list-style: none; border-radius: 16px; background: var(--layer); }
+.date-preview:empty { display: none; }
+.date-preview li { display: grid; gap: 3px; padding: 8px 10px; }
+.date-preview li:not(:last-child) { border-bottom: 1px solid var(--border); }
+.date-item { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.date-item .date-code { font-size: .9rem; }
+.date-shift { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-family: var(--mono); font-size: .84rem; font-variant-numeric: tabular-nums; }
+.date-old { color: var(--muted); }
+.date-new { color: var(--primary); font-weight: 760; }
+.date-arrow { color: var(--muted); }
+.date-actions { gap: 4px; }
+@media (min-width: 520px) {
+  .date-preview li { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; }
+}
 @media (max-width: 600px) and (orientation: portrait) { dialog { margin-block: auto 5px; } }
 @media (max-height: 460px) {
   /* With the IME open or in a short viewport, keep navigation out of the editor's way. */

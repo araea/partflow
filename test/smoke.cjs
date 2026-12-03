@@ -384,3 +384,95 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     assert.deepEqual(errors, []);
   } finally { w.close(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('batch and manual production-date updates keep every other label field', async () => {
+  const idb = new IDBFactory();
+  const files = {'/index.html': 'text/html', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
+  const server = createServer(async (req, res) => {
+    if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
+    const buf = await readFile(join(__dirname, '../src/assets', req.url));
+    res.writeHead(200, {'Content-Type': `${files[req.url]}; charset=utf-8`}).end(buf);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const errors = [];
+  const vc = new VirtualConsole(); vc.on('jsdomError', e => errors.push(e));
+  const dom = await JSDOM.fromURL(`http://127.0.0.1:${server.address().port}/index.html`, {
+    resources: 'usable', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(w) {
+      Object.assign(w, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
+      w.PartFlowAndroid = {copy() {}, paste: () => '', setDark() {}, scanMode() {}};
+      mockDialog(w);
+      w.URL.createObjectURL = () => 'blob:test-fixture'; w.URL.revokeObjectURL = () => {};
+    }
+  });
+  const {window: w} = dom;
+  const d = w.document, byId = id => d.getElementById(id);
+  const nav = id => d.querySelector(`[data-page="${id}"]`).click();
+  const rows = () => [...d.querySelectorAll('.catalog-row')];
+  const dbEntry = code => new Promise((resolve, reject) => {
+    const req = idb.open('partflow-local', 4);
+    req.onsuccess = () => {
+      const get = req.result.transaction('catalog', 'readonly').objectStore('catalog').get(code);
+      get.onsuccess = () => { req.result.close(); resolve(get.result); };
+      get.onerror = () => { req.result.close(); reject(get.error); };
+    };
+    req.onerror = () => reject(req.error);
+  });
+  try {
+    await until(() => typeof w.partFlowBack === 'function' && w.SortQR);
+    nav('library'); await until(() => rows().length === 100);
+    const before = await dbEntry('3261');
+
+    byId('date-all').click();
+    assert.equal(byId('date-dialog').open, true);
+    assert.match(byId('date-help').textContent, /100 条料号/);
+    byId('date-threshold').querySelector('[data-threshold="all"]').click();
+    assert.match(byId('date-count').textContent, /将更新 100 条/);
+    const previews = [...byId('date-preview').querySelectorAll('.date-new')].map(node => node.textContent);
+    assert.equal(previews.length, 100);
+    assert.ok(new Set(previews).size > 20, 'batch dates must be spread, not collapsed into one day');
+    byId('date-reroll').click();
+    byId('date-apply').click();
+    await until(() => !byId('date-dialog').open);
+    const after = await dbEntry('3261');
+    assert.notEqual(after.qrText, before.qrText);
+    assert.equal(after.qrText.split('#T')[0], before.qrText.split('#T')[0]);
+    assert.equal(after.qrText.split('#V')[1], before.qrText.split('#V')[1]);
+    assert.equal(w.SortQR.qrDate(after.qrText).part, w.SortQR.qrDate(before.qrText).part);
+    assert.equal(after.qrText.slice(-12), before.qrText.slice(-12), 'the six-digit serial is untouched');
+    assert.ok(rows().find(row => row.dataset.code === '3261').textContent.includes('生产 '));
+
+    byId('batch-toggle').click();
+    rows().find(row => row.dataset.code === '3262').querySelector('.batch-check').click();
+    byId('batch-dates').click();
+    assert.equal(byId('date-dialog').open, true);
+    assert.match(byId('date-help').textContent, /选中的 1 条/);
+    byId('date-threshold').querySelector('[data-threshold="all"]').click();
+    byId('date-window').querySelector('[data-window="7"]').click();
+    assert.match(byId('date-count').textContent, /将更新 1 条/);
+    byId('date-apply').click();
+    await until(() => !byId('date-dialog').open);
+    assert.notEqual((await dbEntry('3262')).qrText, (await dbEntry('3261')).qrText);
+
+    byId('batch-toggle').click();
+    rows().find(row => row.dataset.code === '9493G79').click();
+    assert.equal(byId('edit-dialog').open, true);
+    const oldText = byId('edit-qr-text').textContent;
+    byId('edit-date').click();
+    assert.equal(byId('date-dialog').open, true);
+    const iso = w.SortQR.shiftIso(w.SortQR.todayIso(), -5);
+    byId('date-value').value = iso;
+    byId('date-value').dispatchEvent(new w.Event('input'));
+    assert.match(byId('date-manual-preview').textContent, new RegExp(iso));
+    byId('date-apply').click();
+    await until(() => !byId('date-dialog').open);
+    assert.equal(byId('edit-qr-text').textContent, w.SortQR.withQrDate(oldText, iso));
+    byId('edit-preview').querySelector('img')?.dispatchEvent(new w.Event('load'));
+    byId('save-code').click();
+    await until(() => !byId('edit-dialog').open);
+    assert.equal((await dbEntry('9493G79')).qrText, w.SortQR.withQrDate(oldText, iso));
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close(); server.close();
+  }
+});
