@@ -71,28 +71,58 @@ test('automatic serials reorder only neighboring pairs and keep all non-serial b
   const suffix = '#V576075# \r\n';
   const template = M.serialTemplate(prefix + '000080' + suffix);
   let sequence;
-  const issued = Array.from({length: 7}, (_, i) => {
-    // A rescan of a different example from the same date does not restart the established sequence.
-    const label = i ? M.serialTemplate(prefix + '123456' + suffix) : template;
-    assert.equal(label.key, template.key);
-    const result = M.issueSerial(label, sequence, () => 0);
+  const issued = Array.from({length: 7}, () => {
+    const result = M.issueSerial(template, sequence, () => 0);
     sequence = JSON.parse(JSON.stringify(result.sequence));
     return result.text;
   });
   assert.deepEqual(issued, ['000080', '000082', '000081', '000084', '000083', '000086', '000085'].map(s => prefix + s + suffix));
   assert.notEqual(M.serialTemplate('66087632614#T261013000080#V576075#').key, template.key);
-  assert.notEqual(M.serialTemplate('66087632614#T261012000080#V999999#').key, template.key);
+  assert.equal(M.serialTemplate('66087632614#T261012000080#V999999#'), null);
 });
 
 test('only supported payloads are changed, and the last six-digit number never wraps', () => {
   for (const text of [null, '66087632614#T260230000080#V576075#', '66087632614#T26101200080#V576075#',
-    '66087632614#T261012000080#V576075#X', 'T261012000080']) assert.equal(M.serialTemplate(text), null);
-  const template = M.serialTemplate('A#T260101999998#VB#');
+    '66087632614#T261012000080#V576075#X', 'T261012000080', 'A#T261012000080#V999999#']) {
+    assert.equal(M.serialTemplate(text), null, text);
+  }
+  const template = M.serialTemplate('A#T260101999998#V576075#');
   const first = M.issueSerial(template, null, () => 0);
   const last = M.issueSerial(template, first.sequence, () => 0);
-  assert.equal(first.text, 'A#T260101999998#VB#');
-  assert.equal(last.text, 'A#T260101999999#VB#');
+  assert.equal(first.text, 'A#T260101999998#V576075#');
+  assert.equal(last.text, 'A#T260101999999#V576075#');
   assert.equal(M.issueSerial(template, last.sequence), null);
+});
+
+test('a new box may jump the serial forward, but an older label never moves it back', () => {
+  const template = M.serialTemplate('A#T261012000080#V576075#');
+  const next = M.issueSerial(template, {start: 80, count: 3, swap: false}, () => 1);
+  assert.deepEqual(next.sequence, {start: 80, count: 4, swap: false});
+  assert.equal(next.digits, '000083');
+
+  const newBox = M.serialTemplate('A#T261012000500#V576075#');
+  const adopted = M.issueSerial(newBox, {start: 80, count: 3, swap: true}, () => 1);
+  assert.deepEqual(adopted.sequence, {start: 500, count: 1, swap: false});
+  assert.equal(adopted.digits, '000500');
+
+  const older = M.issueSerial(template, {start: 500, count: 2, swap: false}, () => 1);
+  assert.equal(older.digits, '000502', 'an older saved label keeps the established run');
+
+  const repaired = M.issueSerial(template, {start: 'bad', count: -1, swap: true}, () => 1);
+  assert.deepEqual(repaired.sequence, {start: 80, count: 1, swap: false});
+  assert.equal(repaired.digits, '000080');
+});
+
+test('serial counters merge without moving backwards', () => {
+  assert.deepEqual(M.mergeSerialBatches(
+    {'A#T1#VB#': {start: 10, count: 5, swap: false, latest: '000014'}},
+    {'A#T1#VB#': {start: 20, count: 2, swap: false, latest: '000021'}, 'B#T1#VB#': {start: 1, count: 2, swap: true}}
+  ), {
+    'A#T1#VB#': {start: 20, count: 2, swap: false, latest: '000021'},
+    'B#T1#VB#': {start: 1, count: 2, swap: true}
+  });
+  assert.deepEqual(M.mergeSerialBatches({'A#T1#VB#': {start: 10, count: 5, swap: false}}, {}),
+    {'A#T1#VB#': {start: 10, count: 5, swap: false}});
 });
 
 test('Wuchan five-digit serials, static Qiaoluming and supplier mismatches', () => {
@@ -108,6 +138,7 @@ test('Wuchan five-digit serials, static Qiaoluming and supplier mismatches', () 
   assert.equal(M.serialTemplate(w.qrText.replace('20261126', '20260229')), null);
   assert.equal(M.serialTemplate(w.qrText, '雾灯'), null);
   assert.equal(M.serialTemplate(w.qrText, '备注：乔路铭'), null);
+  assert.equal(M.serialTemplate(w.qrText, '物产 / 乔路铭'), null);
   assert.equal(M.serialTemplate('P6608692826BD7#T261005000001#V280088#'), null);
   for (const {code, note, qrText, templateQr} of M.seeds()) {
     const template = M.serialTemplate(qrText, note);
@@ -365,6 +396,10 @@ test('production dates are read and replaced for fog, Wuchan and Qiaoluming labe
   assert.equal(M.withQrDate('66087632614#T261012000080#V576075#', '2026-02-30'), null);
   assert.equal(M.validIsoDate('2026-2-3'), '2026-02-03');
   assert.equal(M.validIsoDate('2026-02-30'), null);
+  assert.equal(M.qrDate('P1#T201012150080#V576075#')?.iso, '2020-10-12',
+    'a twelve-digit fog field is parsed as YYMMDD, not as an accidental YYYYMMDD date');
+  assert.equal(M.withQrDate('P1#T201012150080#V576075#', '2020-12-03'),
+    'P1#T201203150080#V576075#');
 });
 
 test('date plan only refreshes old labels and spreads new dates around today', () => {
@@ -390,11 +425,17 @@ test('date plan only refreshes old labels and spreads new dates around today', (
     today: new Date(2026, 11, 3), thresholdDays: 30, windowDays: 7, random
   });
   assert.ok(recent.rows.every(row => row.daysAgo <= 7));
-  const all = M.datePlan([{code: 'A', qrText: 'P3006BD7#T2026120300001#V574452#'}], {
+  const all = M.datePlan([{code: 'A', qrText: 'P3006BD7#T2026113000001#V574452#'}], {
     today: new Date(2026, 11, 3), thresholdDays: null, windowDays: 30, random: () => 0
   });
   assert.equal(all.rows.length, 1);
-  assert.equal(all.rows[0].iso, '2026-12-02', 'today is swapped out for a real change');
+  assert.equal(all.rows[0].iso, '2026-12-02');
+  assert.ok(all.rows[0].iso > all.rows[0].oldIso, 'refreshing never moves a date backwards');
+  const today = M.datePlan([{code: 'A', qrText: 'P3006BD7#T2026120300001#V574452#'}], {
+    today: new Date(2026, 11, 3), thresholdDays: null, windowDays: 30, random: () => 0
+  });
+  assert.equal(today.rows.length, 0);
+  assert.equal(today.unchanged, 1);
 });
 
 test('date plan skips labels without a date and accepts a latest-code text source', () => {

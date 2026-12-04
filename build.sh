@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android/sdk}}"
+SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/dev/android/sdk}}"
 TOOLS="${ANDROID_BUILD_TOOLS:-$SDK/build-tools/35.0.0}"
 PLATFORM="${ANDROID_JAR:-$SDK/platforms/android-35/android.jar}"
 AAPT2="${AAPT2:-$(command -v aapt2 || printf '%s/aapt2' "$TOOLS")}"

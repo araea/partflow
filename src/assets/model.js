@@ -28,42 +28,91 @@
     return join(join(raw.slice(0, rawOffset(prefix)), value.slice(prefix, value.length - suffix)), raw.slice(rawOffset(old.length - suffix)));
   }
   const labelVendors = new Map([['576075', '雾灯'], ['574452', '物产'], ['280088', '乔路铭']]);
+  // Only these suppliers have a known date/serial layout. Anything else is left byte-for-byte alone.
+  const labelSpecs = new Map([
+    ['576075', {category: '雾灯', format: 'yymmdd', dateWidth: 6, serialWidth: 6}],
+    ['574452', {category: '物产', format: 'yyyymmdd', dateWidth: 8, serialWidth: 5}],
+    ['280088', {category: '乔路铭', format: 'slash', dateWidth: 0, serialWidth: 0}]
+  ]);
+  const labelSpec = vendor => labelSpecs.get(vendor) ?? null;
+  const vendors = ['物产', '乔路铭'];
+  const categories = ['雾灯', ...vendors];
   const labelFields = text => typeof text === 'string' && /^([ \t\r\n]*)([A-Za-z0-9._/-]+)#T(\d+(?:\/\d+){0,2})#V([A-Za-z0-9._/-]+)#([ \t\r\n]*)$/.exec(text);
+  function parseSerialState(batch, max = 1e9) {
+    if (!batch || typeof batch !== 'object' || Array.isArray(batch)) return null;
+    const counter = value => typeof value === 'number' && Number.isInteger(value) ? value
+      : typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
+    const start = counter(batch.start), count = counter(batch.count);
+    if (!Number.isInteger(start) || !Number.isInteger(count) || start < 0 || count < 0) return null;
+    if (start > max || start + count > max + 1) return null;
+    return {
+      start, count,
+      swap: batch.swap === true && count > 0 && count % 2 === 0,
+      ...(typeof batch.latest === 'string' && /^\d+$/.test(batch.latest) ? {latest: batch.latest} : {})
+    };
+  }
+  // Merge two local stores without ever moving a counter backwards. Counters, not display text, decide.
+  function mergeSerialBatches(local = {}, incoming = {}) {
+    const merged = {};
+    const keys = new Set([...Object.keys(local || {}), ...Object.keys(incoming || {})]);
+    for (const key of keys) {
+      const a = parseSerialState(local?.[key], Number.MAX_SAFE_INTEGER);
+      const b = parseSerialState(incoming?.[key], Number.MAX_SAFE_INTEGER);
+      if (!a) { if (b) merged[key] = b; continue; }
+      if (!b) { merged[key] = a; continue; }
+      const pick = b.start + b.count > a.start + a.count ? b : a;
+      const latest = [a.latest, b.latest].filter(Boolean).sort((x, y) => Number(y) - Number(x))[0];
+      merged[key] = {...pick, ...(latest ? {latest} : {})};
+    }
+    return merged;
+  }
   // Change only the serial field, never the label's date, supplier, part ID or surrounding whitespace.
   function serialTemplate(text, note = '') {
     const match = labelFields(text);
     if (!match) return null;
     const [, leading, part, batch, vendor, trailing] = match;
+    const spec = labelSpec(vendor);
+    if (!spec || !spec.serialWidth) return null;
+    // A note may narrow the accepted supplier, but it can never make an unknown vendor eligible.
     const category = catalogCategory(note);
-    if (vendor === '280088' || note.normalize('NFKC').includes('乔路铭') ||
-        (category === '雾灯' && vendor !== '576075') || (category === '物产' && vendor !== '574452')) return null;
-    const isWuchan = vendor === '574452';
-    const dateWidth = isWuchan ? 8 : 6;
-    const width = isWuchan ? 5 : 6;
-    if (batch.length !== dateWidth + width || !/^\d+$/.test(batch)) return null;
-    const date = batch.slice(0, dateWidth), digits = batch.slice(dateWidth);
-    const year = Number(date.slice(0, -4)) + (isWuchan ? 0 : 2000);
-    const month = Number(date.slice(-4, -2)), day = Number(date.slice(-2));
-    const calendar = new Date(0);
-    calendar.setUTCFullYear(year, month - 1, day);
-    if (!year || calendar.getUTCMonth() !== month - 1 || calendar.getUTCDate() !== day) return null;
+    if (category && category !== spec.category) return null;
+    const noteCategories = categories.filter(name => note.normalize('NFKC').includes(name));
+    if (noteCategories.some(name => name !== spec.category)) return null;
+    if (batch.length !== spec.dateWidth + spec.serialWidth || !/^\d+$/.test(batch)) return null;
+    const date = batch.slice(0, spec.dateWidth), digits = batch.slice(spec.dateWidth);
+    const parsed = numericQrDate(date, spec.dateWidth);
+    if (!parsed || parsed.format !== spec.format || parsed.width !== spec.dateWidth) return null;
     return {
       key: `${part}#T${date}#V${vendor}#`, family: `${part}#V${vendor}#`,
-      digits, width, prefix: `${leading}${part}#T${date}`, suffix: `#V${vendor}#${trailing}`
+      vendor, category: spec.category, date, digits, width: spec.serialWidth,
+      max: 10 ** spec.serialWidth - 1,
+      prefix: `${leading}${part}#T${date}`, suffix: `#V${vendor}#${trailing}`
     };
   }
   function issueSerial(template, previous, random = Math.random) {
-    const start = previous?.start ?? Number(template.digits);
-    const count = previous?.count ?? 0;
+    if (!template || !Number.isInteger(template.width) || !/^\d+$/.test(template.digits)) return null;
+    const width = template.width, max = 10 ** width - 1;
+    const labelStart = Number(template.digits);
+    if (!Number.isInteger(labelStart) || labelStart < 0 || labelStart > max) return null;
+    const stored = parseSerialState(previous, max);
+    let start = stored?.start ?? labelStart;
+    let count = stored?.count ?? 0;
+    let swap = stored?.swap === true;
+    // A new box can start ahead of the local counter. Never move backwards for an older label.
+    if (labelStart > start + count) { start = labelStart; count = 0; swap = false; }
     const next = start + count;
-    const max = 10 ** template.width - 1;
     if (next > max) return null;
     // Use the label's number first. Then optionally swap each complete pair, never skipping a number permanently.
     const firstOfPair = count % 2 === 1;
-    const swap = firstOfPair && next < max && random() < 0.5;
-    const offset = swap ? 1 : (!firstOfPair && previous?.swap ? -1 : 0);
-    const digits = String(next + offset).padStart(template.width, '0');
-    return {text: template.prefix + digits + template.suffix, sequence: {start, count: count + 1, swap}};
+    const swapNext = firstOfPair && next < max && randomUnit(random) < 0.5;
+    const offset = swapNext ? 1 : (!firstOfPair && swap ? -1 : 0);
+    const value = next + offset;
+    if (value < 0 || value > max) return null;
+    const digits = String(value).padStart(width, '0');
+    return {
+      text: template.prefix + digits + template.suffix, digits,
+      sequence: {start, count: count + 1, swap: swapNext}
+    };
   }
   const pad2 = value => String(value).padStart(2, '0');
   function validYmd(year, month, day) {
@@ -74,17 +123,24 @@
     return calendar.getUTCMonth() === month - 1 && calendar.getUTCDate() === day;
   }
   const isoOf = (year, month, day) => `${String(year).padStart(4, '0')}-${pad2(month)}-${pad2(day)}`;
-  function numericQrDate(token) {
+  function numericQrDate(token, expectedWidth = 0) {
     if (!/^\d+$/.test(token)) return null;
-    if (token.length >= 8) {
-      const year = Number(token.slice(0, 4)), month = Number(token.slice(4, 6)), day = Number(token.slice(6, 8));
-      if (validYmd(year, month, day)) return {format: 'yyyymmdd', year, month, day, width: 8};
+    const widths = expectedWidth ? [expectedWidth] : [8, 6];
+    let found = null;
+    for (const width of widths) {
+      if (token.length < width) continue;
+      const year = width === 8 ? Number(token.slice(0, 4)) : 2000 + Number(token.slice(0, 2));
+      const month = Number(token.slice(width === 8 ? 4 : 2, width === 8 ? 6 : 4));
+      const day = Number(token.slice(width === 8 ? 6 : 4, width));
+      if (!validYmd(year, month, day)) continue;
+      const candidate = {format: width === 8 ? 'yyyymmdd' : 'yymmdd', year, month, day, width};
+      // For an unknown supplier a long numeric field can look valid both as YYYYMMDD and
+      // YYMMDD. Refuse to guess instead of silently editing the wrong bytes.
+      if (found && found.iso !== candidate.iso) return null;
+      if (found && found.iso === candidate.iso) continue;
+      found = {...candidate, iso: isoOf(year, month, day)};
     }
-    if (token.length >= 6) {
-      const year = 2000 + Number(token.slice(0, 2)), month = Number(token.slice(2, 4)), day = Number(token.slice(4, 6));
-      if (validYmd(year, month, day)) return {format: 'yymmdd', year, month, day, width: 6};
-    }
-    return null;
+    return found;
   }
   function slashQrDate(token) {
     const parts = token.split('/');
@@ -104,7 +160,11 @@
     const match = labelFields(text);
     if (!match) return null;
     const [, leading, part, token, vendor] = match;
-    const parsed = token.includes('/') ? slashQrDate(token) : numericQrDate(token);
+    const spec = labelSpec(vendor);
+    // Parse the known supplier's date width first. A 12-digit fog label must never be read as a
+    // YYYYMMDD date by accident when its first two serial digits happen to form a valid day.
+    const expected = spec?.format === 'yyyymmdd' ? 8 : spec?.format === 'yymmdd' ? 6 : 0;
+    const parsed = token.includes('/') ? slashQrDate(token) : numericQrDate(token, expected);
     if (!parsed) return null;
     const start = leading.length + part.length + 2;
     return {
@@ -128,7 +188,11 @@
     if (info.format === 'yymmdd') token = pad2(year % 100) + pad2(month) + pad2(day);
     else if (info.format === 'yyyymmdd') token = String(year).padStart(4, '0') + pad2(month) + pad2(day);
     else token = `${info.yearWidth === 2 ? pad2(year % 100) : String(year).padStart(4, '0')}/${info.padMonth ? pad2(month) : month}/${info.padDay ? pad2(day) : day}`;
-    return text.slice(0, info.start) + token + text.slice(info.end);
+    const next = text.slice(0, info.start) + token + text.slice(info.end);
+    // Re-parse before returning: a date edit must never shift the part, vendor or serial boundary.
+    const check = qrDate(next);
+    return check && check.iso === iso && check.part === info.part && check.vendor === info.vendor &&
+      check.start === info.start ? next : null;
   }
   function todayIso(now = new Date()) {
     return isoOf(now.getFullYear(), now.getMonth() + 1, now.getDate());
@@ -178,20 +242,15 @@
     }
     const rows = [];
     let unchanged = 0;
-    for (let i = 0; i < groups.length; i++) {
-      const {entry, info, text, age} = groups[i];
+    for (const {entry, info, text, age} of groups) {
+      // Refresh means "move forward": never replace a label with an older or identical date.
+      const limit = Math.min(span, age - 1);
+      if (limit < 0) { unchanged++; continue; }
       let offset = null;
-      // Swap the date with a later slot when the draw would leave this material unchanged.
-      for (let k = i; k < pool.length; k++) {
-        if (shiftIso(nowIso, -pool[k]) !== info.iso) {
-          offset = pool[k];
-          if (k !== i) [pool[i], pool[k]] = [pool[k], pool[i]];
-          break;
-        }
-      }
+      const pick = pool.findIndex(value => value <= limit);
+      if (pick >= 0) { offset = pool[pick]; pool.splice(pick, 1); }
       for (let attempt = 0; offset === null && attempt < 16; attempt++) {
-        const candidate = Math.floor(randomUnit(random) * (span + 1));
-        if (shiftIso(nowIso, -candidate) !== info.iso) offset = candidate;
+        offset = Math.floor(randomUnit(random) * (limit + 1));
       }
       if (offset === null) { unchanged++; continue; }
       const iso = shiftIso(nowIso, -offset), next = withQrDate(text, iso);
@@ -255,14 +314,14 @@ RANGE 1-48
       // Stable pseudo-random starts so reinstalling/restoring doesn't change the embedded templates.
       let hash = 2166136261;
       for (const char of template.key) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
-      const start = 1 + (hash >>> 0) % (8 * 10 ** (template.width - 1));
-      qrText = template.prefix + String(start).padStart(template.width, '0') + template.suffix;
+      const width = template.width;
+      // Daily label runs stay in a realistic four-digit range, even though the field is wider.
+      const start = 1 + (hash >>> 0) % 9999;
+      qrText = template.prefix + String(start).padStart(width, '0') + template.suffix;
     }
     return {code, note, aliases, qrText, templateQr: true};
   }
   const fogSeeds = () => FOG_CODES.map(code => seedWithLabel(code, '雾灯', knownAliases.has(code) ? [knownAliases.get(code)] : []));
-  const vendors = ['物产', '乔路铭'];
-  const categories = ['雾灯', ...vendors];
   const positions = ['右后', '左后', '右前', '左前'];
   const colors = [['BD7', '黑'], ['E69', '红'], ['K48', '棕']];
   // Lists are grouped the way the supplier ships them: one direction per list.
@@ -591,7 +650,7 @@ RANGE 1-4
     return {errors, items, first, last, signature: JSON.stringify(items)};
   }
 
-  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, codeMeta, relatedLists, relatedPartCodes, templateLinks, partGroups, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, replacePart, qrDate, withQrDate, validIsoDate, todayIso, daysSince, shiftIso, datePlan, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
+  const api = {HEADER, SAMPLE, PROMPT, parse, codeOf, codePattern, seeds, vendorSeeds, vendorDetails, codeMeta, relatedLists, relatedPartCodes, templateLinks, partGroups, categories, catalogCategory, groupCatalog, index, suffixCandidates, resolvePart, ocrPrompt, presetChanges, batchRows, validQrText, updateQrText, serialTemplate, issueSerial, parseSerialState, mergeSerialBatches, labelSpec, replacePart, qrDate, withQrDate, validIsoDate, todayIso, daysSince, shiftIso, datePlan, MAX_TEXT, MAX_BATCH_TEXT, MAX_IMAGE, MAX_BACKUP, MAX_QR_BYTES};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SortQR = api;
 })(globalThis);

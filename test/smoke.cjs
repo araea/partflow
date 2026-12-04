@@ -162,7 +162,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     db.close();
     // Open the same IndexedDB with a fixture stored in the old app's photo-only format.
     let qrResult = null, exportText = '', displayState;
-    const example = '10000000000#T260101000001#V000001#';
+    const example = '10000000000#T260101000001#V576075#';
     const fresh = await JSDOM.fromURL(`http://127.0.0.1:${server.address().port}/index.html`, {
       resources: 'usable', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
       beforeParse(v) {
@@ -246,7 +246,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       get('save-code').click(); await until(() => !get('edit-dialog').open);
       go('settings'); get('export').click(); await until(() => exportText.endsWith(']}'));
       const backup = JSON.parse(exportText);
-      assert.equal(backup.format, 'partflow.catalog/2');
+      assert.equal(backup.format, 'partflow.catalog/3');
       assert.deepEqual(backup.catalog.find(i => i.code === 'DEMO'), {code: 'DEMO', note: '', aliases: ['DEMO-FULL'], qrText: example});
       assert.equal(backup.catalog.find(i => i.code === 'MANUAL-DEMO').qrText, raw, 'pasted text is stored verbatim');
       assert.equal(exportText.includes('base64'), false);
@@ -315,7 +315,11 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       assert.equal(get('edit-qr-text').textContent, serial('000003'), 'the catalog uses the last confirmed QR');
       get('edit-close').click();
       go('settings'); get('boost').click(); get('export').click();
-      assert.equal(JSON.parse(exportText).catalog.find(i => i.code === 'DEMO').qrText, serial('000003'));
+      const scannedBackup = JSON.parse(exportText);
+      assert.equal(scannedBackup.catalog.find(i => i.code === 'DEMO').qrText, serial('000003'));
+      assert.ok(Object.keys(scannedBackup.serials || {}).length, 'the backup carries local serial counters');
+      assert.ok(Object.keys(JSON.parse(current.localStorage.getItem('partflow-serials')).batches).length,
+        'serial counters persist independently of the active list');
       go('queue'); clickText(get('active-job'), '开始扫码');
       assert.equal(scanText(), serial('000002'), 'a new list continues the previous batch without skipping the swapped number');
       assert.deepEqual(displayState, [true, false], 'opting out still enters scan mode');

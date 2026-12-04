@@ -127,9 +127,9 @@
           </div>
         </section>
         <section class="card info-card"><div class="info-icon tone-coral"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></div><div><h2>AI 转录提示词</h2><p>把提示词和「零件汇总」照片一起发给 AI，要求保留照片中的完整零件号。</p><button id="copy-prompt" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制提示词</button><details><summary>查看提示词</summary><pre id="prompt-text"></pre></details></div></section>
-        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></div><div><h2>料号库备份</h2><p>包含料号、别名、备注和二维码（未转换的旧原图也会保留）。不含清单和扫码进度，卸载前请导出。</p><div class="row wrap"><button id="export" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>导出备份</button><button id="pick-backup" class="btn outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>导入备份</button></div><input id="backup-file" type="file" accept=".json,application/json" hidden></div></section>
+        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></div><div><h2>料号库备份</h2><p>包含料号、别名、备注、二维码和发号记录（未转换的旧原图也会保留）。不含当前清单与槽位进度，卸载前请导出。</p><div class="row wrap"><button id="export" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>导出备份</button><button id="pick-backup" class="btn outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>导入备份</button></div><input id="backup-file" type="file" accept=".json,application/json" hidden></div></section>
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>扫码显示</h2><p id="boost-help">显示二维码时保持屏幕常亮。扫完、退出扫码或切到后台后，会恢复系统亮度。</p><label class="toggle-row" for="boost"><span>扫码时提高屏幕亮度</span><input type="checkbox" id="boost" role="switch" aria-describedby="boost-help" checked></label></div></section>
-        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>二维码序号</h2><p id="auto-serial-help">雾灯只更换日期后的六位序号，物产更换五位；乔路铭保持原样。已确认的码会保留，开关只影响尚未分配的件。若要求记录实物序列号，请扫实物。</p><label class="toggle-row" for="auto-serial"><span>自动编号</span><input type="checkbox" id="auto-serial" role="switch" aria-describedby="auto-serial-help" checked></label></div></section>
+        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>二维码序号</h2><p id="auto-serial-help">只对已知格式的雾灯、物产续号：雾灯六位、物产五位；乔路铭和未知供应商保持原样。同日期新箱序号更大时会从新序号继续，旧标签不会让计数回退。若要求记录实物序列号，请扫实物。</p><label class="toggle-row" for="auto-serial"><span>自动编号</span><input type="checkbox" id="auto-serial" role="switch" aria-describedby="auto-serial-help" checked></label></div></section>
         <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用固定二维码替代。</p></aside>
         <p class="version">顺码 1.12.0 <span>／</span> 料号、二维码和清单仅存本机</p>
       </section>
@@ -227,7 +227,7 @@
         <h3 id="date-batch-title" class="sr-only">批量更新选项</h3>
         <fieldset class="date-fieldset">
           <legend>新日期范围</legend>
-          <p class="hint">每个料号会落在范围内的不同日期，避免整库同一天。</p>
+          <p class="hint">新日期只会比原日期更近；每个料号尽量落在范围内的不同日期，避免整库同一天。</p>
           <div class="segmented" role="group" aria-label="新日期范围" id="date-window">
             <button type="button" class="seg-btn" data-window="7" aria-pressed="false">近 7 天</button>
             <button type="button" class="seg-btn" data-window="30" aria-pressed="true">近 30 天</button>

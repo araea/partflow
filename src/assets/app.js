@@ -30,6 +30,15 @@
     try { localStorage.setItem(key, JSON.stringify(value)); return true; }
     catch { tell('本机空间不足或存储不可用，改动可能无法续用。'); return false; }
   }
+  const SERIALS_KEY = 'partflow-serials';
+  function storedSerialBatches() {
+    const stored = read(SERIALS_KEY, null);
+    return stored && typeof stored.batches === 'object' && !Array.isArray(stored.batches)
+      ? M.mergeSerialBatches(stored.batches, {}) : {};
+  }
+  function persistSerialBatches(batches) {
+    return save(SERIALS_KEY, {batches});
+  }
   let toastTimer;
   function tell(msg) {
     clearTimeout(toastTimer);
@@ -131,7 +140,7 @@
   let draftTimer, draftUndo;
   const preferences = read('partflow-preferences', {});
   let job = null, cursor = 0;
-  let serials = {batches: {}, assigned: {}, confirmedThrough: 0};
+  let serials = {batches: storedSerialBatches(), assigned: {}, confirmedThrough: 0};
   const freshSerials = () => ({...serials, assigned: {}, confirmedThrough: 0});
   let scanGeneration = 0, scanHasCode = false;
   const isComplete = () => Boolean(job && cursor === job.items.length);
@@ -145,7 +154,14 @@
       if (typeof savedJob.chainRoot === 'string') job.chainRoot = savedJob.chainRoot;
       if (Array.isArray(savedJob.companions)) job.companions = savedJob.companions.filter(c => typeof c?.text === 'string' && c.label);
       cursor = Number.isInteger(savedJob.cursor) ? Math.max(0, Math.min(savedJob.cursor, job.items.length)) : 0;
-      if (savedJob.serials) serials = savedJob.serials;
+      if (savedJob.serials) {
+        const stored = savedJob.serials;
+        serials = {
+          batches: M.mergeSerialBatches(serials.batches, stored.batches || {}),
+          assigned: stored.assigned && typeof stored.assigned === 'object' ? stored.assigned : {},
+          confirmedThrough: Number.isInteger(stored.confirmedThrough) ? Math.max(0, stored.confirmedThrough) : 0
+        };
+      }
     }
   }
   const draft = $('draft');
@@ -194,7 +210,12 @@
     if (nextJob.unit?.label) record.unit = nextJob.unit;
     if (typeof nextJob.chainRoot === 'string') record.chainRoot = nextJob.chainRoot;
     if (nextJob.companions?.length) record.companions = nextJob.companions;
-    if (Object.keys(nextSerials.batches).length) record.serials = nextSerials;
+    // Sequence counters are global; slot assignments and progress belong to the current list.
+    record.serials = {
+      assigned: nextSerials.assigned || {},
+      confirmedThrough: nextSerials.confirmedThrough || 0
+    };
+    if (!persistSerialBatches(nextSerials.batches)) return false;
     if (!save('partflow-job', record)) return false;
     serials = nextSerials;
     return true;
@@ -370,7 +391,10 @@
   function latestQrText(entry) {
     const template = entryTemplate(entry);
     const latest = template && serials.batches[template.key]?.latest;
-    return latest ? template.prefix + latest + template.suffix : entry?.qrText;
+    if (!latest || latest.length !== template.width || !/^\d+$/.test(latest)) return entry?.qrText;
+    // A higher serial saved from a new box is the next label, not an old one to be hidden.
+    if (Number(template.digits) > Number(latest)) return entry.qrText;
+    return template.prefix + latest + template.suffix;
   }
   function qrSource(entry, remember, thumbnail = false, text = latestQrText(entry)) {
     if (text) return `/qr.svg?text=${encodeURIComponent(text)}`;
@@ -685,18 +709,22 @@
     const template = entryTemplate(entry);
     const assigned = serials.assigned[cursor];
     const original = template && M.serialTemplate(assigned, entry.note);
-    // Keep the on-screen code stable across reopening and undo. A new batch can replace an unconfirmed code.
-    if (original && (cursor < serials.confirmedThrough || original.key === template?.key)) return {text: assigned, digits: original.digits};
+    // Keep the on-screen code stable across reopening and undo. An unconfirmed slot may follow a
+    // newly saved label only when that label's serial is ahead of the shown one.
+    if (original && (cursor < serials.confirmedThrough ||
+        (original.key === template?.key && Number(template.digits) <= Number(original.digits)))) {
+      return {text: assigned, digits: original.digits};
+    }
     if (!template || preferences.autoSerial === false) return {};
     const issued = M.issueSerial(template, serials.batches[template.key]);
-    if (!issued) return {error: '该批次的序号已用完，不会从零重来。请更新新批次的二维码，或扫码实物。'};
+    if (!issued) return {error: `该批次的${template.width} 位序号已用完，不会从零重来。请更新新批次的二维码，或扫码实物。`};
     const updated = {
       ...serials, batches: {...serials.batches, [template.key]: {...serials.batches[template.key], ...issued.sequence}},
       assigned: {...serials.assigned, [cursor]: issued.text}
     };
     // Reserve before drawing: the scanner can read the screen before the operator taps Next.
     if (!persistJob(job, cursor, updated)) return {error: '无法保存本机序号，未显示二维码。请检查存储空间后重试。'};
-    return {text: issued.text, digits: M.serialTemplate(issued.text).digits};
+    return {text: issued.text, digits: issued.digits};
   }
   function renderScan(continueFocus = false) {
     releaseScan();
@@ -751,9 +779,9 @@
       const now = performance.now();
       if (gen !== scanGeneration || now - acceptedAt < 400) return;
       const updated = {...serials, confirmedThrough: Math.max(serials.confirmedThrough, cursor + 1)};
-      if (text && cursor >= serials.confirmedThrough) {
-        const {key} = M.serialTemplate(text);
-        updated.batches = {...serials.batches, [key]: {...serials.batches[key], latest: digits}};
+      const confirmedTemplate = text && M.serialTemplate(text, entry.note);
+      if (confirmedTemplate && cursor >= serials.confirmedThrough) {
+        updated.batches = {...serials.batches, [confirmedTemplate.key]: {...serials.batches[confirmedTemplate.key], latest: confirmedTemplate.digits}};
       } else if (!text && serials.assigned[cursor]) {
         updated.assigned = {...serials.assigned}; delete updated.assigned[cursor];
       }
@@ -1301,9 +1329,7 @@
     $('date-manual').hidden = true; $('date-batch').hidden = false; $('date-reroll').hidden = false;
     $('date-apply-label').textContent = '应用新日期';
     $('date-title').textContent = scope === 'all' ? '更新全部生产日期' : '更新所选生产日期';
-    $('date-help').textContent = scope === 'all'
-      ? `为料号库中的 ${dateTargets.length} 条料号检查生产日期。只改 #T 后的日期，零件号、序号和供应商保持不变。`
-      : `为选中的 ${dateTargets.length} 条料号检查生产日期。只改 #T 后的日期，零件号、序号和供应商保持不变。`;
+    $('date-help').textContent = `${scope === 'all' ? '为料号库中的' : '为选中的'} ${dateTargets.length} 条料号检查生产日期。只改 #T 后的日期，新日期只会比原日期更近；零件号、序号和供应商保持不变。`;
     $('date-window').querySelectorAll('.seg-btn').forEach(button => button.onclick = () => {
       if (dateBusy) return;
       setSegment($('date-window'), button); dateWindow = Number(button.dataset.window); updateBatchDates();
@@ -1339,11 +1365,12 @@
     const count = plan.rows.length;
     $('date-count').textContent = count ? `将更新 ${count} 条` : '没有需要更新的日期';
     $('date-count').className = `badge ${count ? 'badge-ok' : 'badge-warn'}`;
-    const skipped = [plan.tooNew && `${plan.tooNew} 条较新`, plan.noDate && `${plan.noDate} 条无日期或格式不支持`].filter(Boolean);
+    const skipped = [plan.tooNew && `${plan.tooNew} 条较新`, plan.noDate && `${plan.noDate} 条无日期或格式不支持`, plan.unchanged && `${plan.unchanged} 条已是最新，无法再前移`].filter(Boolean);
     const notes = [];
     if (skipped.length) notes.push(`跳过 ${skipped.join('、')}。`);
     if (count > 120) notes.push(`预览显示前 120 条，其余同样按范围更新。`);
     if (!count && !plan.candidates) notes.push('所选料号没有可识别的 #T 生产日期。需要带 #T 日期、#V 供应商的标签原文。');
+    else if (!count && plan.unchanged && !plan.tooNew && !plan.noDate) notes.push('这些日期已经是今天，无法再前移；可手动修改单个料号。');
     else if (!count) notes.push('可放宽旧日期门槛，或选择「全部」后再更新。');
     $('date-preview-note').textContent = notes.join(' ');
     $('date-apply').disabled = dateBusy || !count;
@@ -1445,17 +1472,47 @@
       const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob);
     });
   }
-  const BACKUP_ID = 'partflow.catalog/2';
+  const BACKUP_ID = 'partflow.catalog/3';
+  const BACKUP_IDS = new Set([BACKUP_ID, 'partflow.catalog/2', 'partflow.catalog/1']);
   const LEGACY_BACKUP_ID = 'partflow.catalog/1';
+  function parseBackupSerials(value) {
+    if (value == null) return {};
+    const source = value && typeof value === 'object' && !Array.isArray(value) && value.batches ? value.batches : value;
+    if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('备份中的发号记录格式有误。');
+    const entries = Object.entries(source);
+    if (entries.length > 5000) throw new Error('备份中的发号记录过多。');
+    const batches = {};
+    for (const [key, state] of entries) {
+      if (typeof key !== 'string' || key.length > 200) throw new Error('备份中的发号记录格式有误。');
+      const normalized = M.parseSerialState(state, Number.MAX_SAFE_INTEGER);
+      if (!normalized) throw new Error('备份中的发号记录格式有误。');
+      batches[key] = normalized;
+    }
+    return batches;
+  }
+  function exportSerialBatches() {
+    const batches = {};
+    for (const entry of catalog.values()) {
+      const template = M.serialTemplate(entry.qrText, entry.note);
+      const state = template && serials.batches[template.key];
+      const normalized = state && M.parseSerialState(state, Number.MAX_SAFE_INTEGER);
+      if (normalized) {
+        if (normalized.latest && (normalized.latest.length !== template.width || !/^\d+$/.test(normalized.latest))) delete normalized.latest;
+        batches[template.key] = normalized;
+      }
+    }
+    return batches;
+  }
   async function readBackup(file) {
     if (file.size > M.MAX_BACKUP) throw new Error('备份超过 64 MB，无法导入。');
     let parsed;
     try { parsed = JSON.parse(await file.text()); } catch { throw new Error('无法读取备份。请选择顺码导出的 JSON 文件。'); }
-    if (![BACKUP_ID, LEGACY_BACKUP_ID].includes(parsed?.format) || !Array.isArray(parsed.catalog) || parsed.catalog.length > 3000) throw new Error('不是受支持的顺码备份，或料号太多。');
+    if (!BACKUP_IDS.has(parsed?.format) || !Array.isArray(parsed.catalog) || parsed.catalog.length > 3000) throw new Error('不是受支持的顺码备份，或料号太多。');
+    const batches = parseBackupSerials(parsed.serials);
     const items = [];
     for (const e of parsed.catalog) {
       if (typeof e?.code !== 'string' || typeof e.note !== 'string' || !Array.isArray(e.aliases) || e.aliases.length > 8 || e.aliases.some(a => typeof a !== 'string')) throw new Error('备份中的料号或别名格式有误。');
-      const qrText = parsed.format === BACKUP_ID ? e.qrText : null;
+      const qrText = parsed.format === LEGACY_BACKUP_ID ? null : e.qrText;
       let legacy = null;
       if (e.image != null) {
         if (qrText !== null) throw new Error(`料号 ${e.code} 同时包含二维码文本和原图。`);
@@ -1470,7 +1527,7 @@
       if (qrText && e.templateQr === true) item.templateQr = true;
       items.push(item);
     }
-    M.index(items); return items;
+    M.index(items); return {items, batches};
   }
   function setCatalogBusy(value) {
     catalogBusy = value;
@@ -1483,12 +1540,17 @@
     if (!file || catalogBusy || !loaded) return;
     setCatalogBusy(true);
     try {
-      const items = await readBackup(file);
+      const {items, batches: importedBatches} = await readBackup(file);
       const merged = new Map(catalog); let overlap = 0;
       for (const entry of items) { if (merged.has(entry.code)) overlap++; merged.set(entry.code, entry); }
       M.index(merged.values());
-      if (!await ask(`导入 ${items.length} 个料号？`, `未出现在备份中的本机料号会保留。${overlap ? `备份将替换 ${overlap} 个同名料号的二维码、备注及别名。` : '没有同名料号。'}`, '合并导入')) return;
-      if (await commitCatalog([...merged.values()], s => { for (const entry of items) s.put(entry); })) tell(`已导入 ${items.length} 个料号。`);
+      if (!await ask(`导入 ${items.length} 个料号？`, `未出现在备份中的本机料号会保留。${overlap ? `备份将替换 ${overlap} 个同名料号的二维码、备注及别名。` : '没有同名料号。'} 发号记录会与本机合并，只向前推进。`, '合并导入')) return;
+      if (await commitCatalog([...merged.values()], s => { for (const entry of items) s.put(entry); })) {
+        const mergedBatches = M.mergeSerialBatches(serials.batches, importedBatches);
+        if (!persistSerialBatches(mergedBatches)) throw new Error('料号已导入，但发号记录未能保存，请检查本机存储空间。');
+        serials = {...serials, batches: mergedBatches};
+        tell(`已导入 ${items.length} 个料号。`);
+      }
     } catch (e) { await ask('导入失败', e.message || '未能导入备份。', '知道了'); }
     finally { setCatalogBusy(false); }
   };
@@ -1504,7 +1566,9 @@
         if (size > M.MAX_BACKUP) throw new Error('料号库备份超过 64 MB，可先把部分已存原图识别为文本码后再导出。');
         items.push(item);
       }
-      const payload = [`{"format":"${BACKUP_ID}","catalog":[`, items.join(','), ']}'];
+      const batches = exportSerialBatches();
+      const serialPart = Object.keys(batches).length ? `,"serials":${JSON.stringify(batches)}` : '';
+      const payload = [`{"format":"${BACKUP_ID}","catalog":[`, items.join(','), `]${serialPart}}`];
       const name = `partflow-${new Date().toISOString().slice(0, 10)}.json`;
       if (native) {
         if (!native.backupBegin()) throw new Error('无法创建临时备份，或已有备份等待保存。');
