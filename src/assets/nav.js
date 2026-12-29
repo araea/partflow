@@ -4,8 +4,9 @@
   'use strict';
   const PAGES = ['queue', 'scan', 'library', 'settings'];
   const LABELS = { queue: '清单', scan: '扫码', library: '料号库', settings: '设置' };
-  const LOCK = 12;
-  const COMMIT_RATIO = 0.25;
+  const LOCK = 10;
+  const VERTICAL_LOCK = 18;
+  const COMMIT_RATIO = 0.12;
 
   function parseHash() {
     const raw = location.hash.replace(/^#\/?/, '');
@@ -151,7 +152,7 @@
     }
 
     function onPointerDown(e) {
-      if (dialogOpen() || textFocus()) return;
+      if (dialogOpen()) return;
       if (e.target.closest('input, textarea, select, [contenteditable], .no-swipe')) return;
       if (e.pointerType === 'mouse' && (e.button !== 0 || e.target.closest('button, a, label, summary, [role="button"]'))) return;
       drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, dx: 0, axis: null };
@@ -162,9 +163,12 @@
       const dx = e.clientX - drag.startX;
       const dy = e.clientY - drag.startY;
       if (!drag.axis) {
-        if (Math.abs(dx) > LOCK && Math.abs(dx) > Math.abs(dy)) drag.axis = 'x';
-        else if (Math.abs(dy) > LOCK) drag.axis = 'y';
-        else return;
+        if (Math.abs(dx) > LOCK && Math.abs(dx) >= Math.abs(dy) * 0.6) {
+          drag.axis = 'x';
+          try { track.setPointerCapture(e.pointerId); } catch {}
+        } else if (Math.abs(dy) > VERTICAL_LOCK && Math.abs(dy) > Math.abs(dx) * 1.5) {
+          drag.axis = 'y';
+        } else return;
       }
       if (drag.axis !== 'x') return;
       e.preventDefault();
@@ -190,7 +194,12 @@
 
     function onPointerCancel(e) {
       if (!drag || e.pointerId !== drag.id) return;
+      const { dx, axis } = drag;
       drag = null;
+      if (axis === 'x' && Math.abs(dx) > W * COMMIT_RATIO && canEnter(active - Math.sign(dx))) {
+        commit(active - Math.sign(dx));
+        return;
+      }
       commit(active);
     }
 

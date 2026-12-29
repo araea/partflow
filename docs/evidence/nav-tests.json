@@ -26,7 +26,22 @@
       "detail": "{\"page\":\"library\",\"count\":1,\"empty\":false,\"transforms\":[\"\"]}"
     },
     {
+      "name": "60px swipe switches page",
+      "pass": true,
+      "detail": "{\"page\":\"settings\",\"count\":1,\"empty\":false,\"transforms\":[\"\"]}"
+    },
+    {
+      "name": "diagonal jitter still switches page",
+      "pass": true,
+      "detail": "{\"page\":\"settings\",\"count\":1,\"empty\":false,\"transforms\":[\"\"]}"
+    },
+    {
       "name": "long drag advances one page",
+      "pass": true,
+      "detail": "{\"page\":\"settings\",\"count\":1,\"empty\":false,\"transforms\":[\"\"]}"
+    },
+    {
+      "name": "pointercancel after threshold still commits",
       "pass": true,
       "detail": "{\"page\":\"settings\",\"count\":1,\"empty\":false,\"transforms\":[\"\"]}"
     },
@@ -51,7 +66,12 @@
       "detail": ""
     },
     {
-      "name": "text input blocks pager",
+      "name": "swipe inside input keeps focus",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "focused input no longer blocks outside swipe",
       "pass": true,
       "detail": ""
     },
@@ -88,7 +108,7 @@
     {
       "name": "transform frame budget < 8ms",
       "pass": true,
-      "detail": "max 0.100ms avg 0.005ms"
+      "detail": "max 0.100ms avg 0.012ms"
     },
     {
       "name": "reduced motion switches instantly",
@@ -98,6 +118,6 @@
   ],
   "frames": {
     "max": 0.10000000894069672,
-    "avg": 0.0049999999503294625
+    "avg": 0.011666666716337204
   }
 }

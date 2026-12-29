@@ -61,17 +61,46 @@ async function main() {
   check('breadcrumb sync', await cdp.eval(`document.getElementById('breadcrumb-current').textContent`) === '料号库');
   check('dock aria-current', await cdp.eval(`document.querySelector('.nav-btn[aria-current="page"]').dataset.page`) === 'library');
 
-  // Short drag below 25% rolls back.
+  // Short drag below 12% rolls back.
   await swipe(cdp, 340, 450, 315, 450, 6, 5);
   await sleep(80);
   const short = await visible();
   check('sub-threshold drag rolls back', short.page === 'library' && short.count === 1 && !short.empty, JSON.stringify(short));
+
+  // Short-but-intentional swipe (~60px, above 12% but below 25%) must switch, not bounce back.
+  await swipe(cdp, 300, 450, 240, 450, 6, 5);
+  await sleep(80);
+  const shortCommit = await visible();
+  check('60px swipe switches page', shortCommit.page === 'settings' && shortCommit.count === 1, JSON.stringify(shortCommit));
+  await cdp.eval(`document.querySelector('.nav-btn[data-page="library"]').click()`);
+  await sleep(60);
+
+  // Slight vertical jitter during a horizontal swipe must not lock to scroll.
+  await swipe(cdp, 330, 450, 150, 464, 10, 5);
+  await sleep(80);
+  const jitter = await visible();
+  check('diagonal jitter still switches page', jitter.page === 'settings' && jitter.count === 1, JSON.stringify(jitter));
+  await cdp.eval(`document.querySelector('.nav-btn[data-page="library"]').click()`);
+  await sleep(60);
 
   // Long drag from library to settings.
   await swipe(cdp, 360, 450, 60, 450, 12, 5);
   await sleep(80);
   const moved = await visible();
   check('long drag advances one page', moved.page === 'settings' && moved.count === 1 && !moved.empty, JSON.stringify(moved));
+
+  // Browser-issued touchCancel after a sufficient horizontal drag still commits.
+  await cdp.eval(`document.querySelector('.nav-btn[data-page="library"]').click()`);
+  await sleep(60);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 340, y: 450, id: 2 }] });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 340 - 160 * i / 8, y: 450, id: 2 }] });
+    await sleep(5);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await sleep(80);
+  const cancelled = await visible();
+  check('pointercancel after threshold still commits', cancelled.page === 'settings' && cancelled.count === 1, JSON.stringify(cancelled));
 
   // Reported regression: right then left repeatedly must never leave a blank page.
   let blank = null;
@@ -108,12 +137,17 @@ async function main() {
   await cdp.eval(`document.getElementById('edit-dialog').close('cancel')`);
   await sleep(80);
 
-  // Focused text input blocks pager.
+  // Focused input does not block swipes that start outside it.
   await cdp.eval(`document.getElementById('search').focus()`);
+  const field = await cdp.eval(`(() => { const r = document.getElementById('search').getBoundingClientRect(); return [Math.round(r.left + r.width/2), Math.round(r.top + r.height/2)]; })()`);
+  await swipe(cdp, field[0] + 80, field[1], field[0] - 80, field[1], 8, 5);
+  await sleep(80);
+  check('swipe inside input keeps focus', await cdp.eval(`document.body.dataset.currentPage`) === 'library');
   await swipe(cdp, 360, 450, 60, 450, 10, 5);
   await sleep(80);
-  check('text input blocks pager', await cdp.eval(`document.body.dataset.currentPage`) === 'library');
-  await cdp.eval(`document.getElementById('search').blur(); document.body.focus()`);
+  check('focused input no longer blocks outside swipe', await cdp.eval(`document.body.dataset.currentPage`) === 'settings');
+  await cdp.eval(`document.activeElement?.blur(); document.querySelector('.nav-btn[data-page="library"]').click()`);
+  await sleep(60);
 
   // Keyboard equivalent.
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, modifiers: 1 });
