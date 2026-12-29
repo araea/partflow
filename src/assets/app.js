@@ -303,6 +303,7 @@
     libraryQuery: () => search.value.trim(),
     libraryScope: () => [...catalogScopes].join(',')
   });
+  page = nav.current();
   const go = (target, focus = true) => nav.go(target, { focus });
   window.partFlowNavState = () => nav.state();
   document.querySelector('.skip').addEventListener('click', e => { e.preventDefault(); $('main').focus(); });
@@ -667,8 +668,9 @@
   const windowEl = make('div', '', ''); windowEl.id = 'catalog-window';
   catalogList.replaceChildren(spacer, windowEl);
   const pool = { section: [], variant: [], row: [], pair: [], empty: [] };
-  let catalogTokens = [], catalogOffsets = [0], visibleRange = [-1, -1], activeNodes = new Map();
+  let catalogTokens = [], catalogOffsets = [0], visibleRange = [-1, -1], activeNodes = new Map(), catalogTop = 0;
   const isJsdom = /jsdom/i.test(navigator.userAgent);
+  const syncCatalogTop = () => { catalogTop = catalogList.getBoundingClientRect().top + window.scrollY; };
 
   function makeTokenNode(token) {
     const type = token.type;
@@ -716,7 +718,7 @@
   function renderCatalogWindow() {
     const n = catalogTokens.length;
     if (!n) { windowEl.replaceChildren(); visibleRange = [-1, -1]; return; }
-    const top = isJsdom ? 0 : Math.max(0, -catalogList.getBoundingClientRect().top);
+    const top = isJsdom ? 0 : Math.max(0, window.scrollY - catalogTop);
     const vh = isJsdom ? 100000 : (window.innerHeight || 900);
     const overscan = 240;
     const seek = y => {
@@ -745,12 +747,12 @@
       if (fresh || !node.isConnected) frag.append(node);
       activeNodes.set(i, { node, sig: token.sig, type: token.type });
     }
+    const ordered = [];
+    for (let i = start; i < end; i++) ordered.push(activeNodes.get(i).node);
     if (frag.childNodes.length) windowEl.append(frag);
-    // Keep DOM order aligned with token order (pool reuse can append out of order).
-    for (let i = start; i < end; i++) {
-      const node = activeNodes.get(i)?.node;
-      if (node && windowEl.children[i - start] !== node) windowEl.insertBefore(node, windowEl.children[i - start] || null);
-    }
+    let orderedOk = windowEl.children.length === ordered.length;
+    for (let i = 0; orderedOk && i < ordered.length; i++) if (windowEl.children[i] !== ordered[i]) orderedOk = false;
+    if (!orderedOk) windowEl.replaceChildren(...ordered);
     windowEl.style.transform = `translate3d(0, ${catalogOffsets[start]}px, 0)`;
     catalogDirty = false;
   }
@@ -821,8 +823,9 @@
   let scrollRaf = 0;
   window.addEventListener('scroll', () => {
     if (page !== 'library' || scrollRaf) return;
-    scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; renderCatalogWindow(); });
+    scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; syncCatalogTop(); renderCatalogWindow(); });
   }, { passive: true });
+  window.addEventListener('resize', () => { if (page === 'library') syncCatalogTop(); });
   search.oninput = () => { catalogDirty = true; renderCatalog(); };
   $('clear-search').onclick = () => { search.value = ''; catalogDirty = true; renderCatalog(); search.focus(); };
   for (const b of scopeButtons) b.onclick = () => {
@@ -1075,7 +1078,7 @@
   let catalogDirty = true;
   function renderPage(name) {
     if (name === 'queue') renderJob();
-    else if (name === 'library') renderCatalog();
+    else if (name === 'library') { syncCatalogTop(); renderCatalog(); }
     else if (name === 'scan') renderScan();
     dirty[name] = false;
     syncDisplay();
@@ -1388,7 +1391,7 @@
   }
   function toggleBatch(value) {
     if (!loaded || catalogBusy) return;
-    batchMode = value; selectedCodes.clear(); renderCatalog(); $('batch-toggle').focus();
+    batchMode = value; selectedCodes.clear(); renderCatalog(); syncCatalogTop(); renderCatalogWindow(); $('batch-toggle').focus();
   }
   function checkVisible() {
     for (const check of $('catalog').querySelectorAll('.batch-check')) check.checked = selectedCodes.has(check.closest('[data-code]').dataset.code);

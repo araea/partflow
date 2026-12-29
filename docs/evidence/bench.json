@@ -1,6 +1,6 @@
 {
   "mode": "optimized",
-  "date": "2026-12-29T10:30:03.052Z",
+  "date": "2026-12-29T10:50:21.526Z",
   "catalogEntries": 3000,
   "seeded": 2900,
   "viewport": {
@@ -10,22 +10,22 @@
   },
   "metrics": {
     "fullRender": {
-      "median": 0.03,
-      "p95": 0.07,
-      "min": 0.02,
+      "median": 0.04,
+      "p95": 0.08,
+      "min": 0.04,
       "runs": [
-        0.02,
-        0.02,
-        0.02,
-        0.03,
-        0.03,
         0.04,
-        0.07
+        0.04,
+        0.04,
+        0.04,
+        0.04,
+        0.05,
+        0.08
       ]
     },
     "searchFilter": {
       "median": 0,
-      "p95": 0,
+      "p95": 0.01,
       "min": 0,
       "runs": [
         0,
@@ -33,30 +33,30 @@
         0,
         0,
         0,
-        0,
-        0
+        0.01,
+        0.01
       ]
     },
     "chipToggle": {
-      "median": 0,
-      "p95": 0,
-      "min": 0,
+      "median": 0.01,
+      "p95": 0.01,
+      "min": 0.01,
       "runs": [
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01,
+        0.01
       ]
     },
-    "validateScan": 0.08400000035762786,
-    "scanStart": 0
+    "validateScan": 0.2519999998807907,
+    "scanStart": 0.00800000011920929
   },
   "dom": {
-    "nodes": 553,
-    "catalogRows": 0,
-    "catalogImages": 0
+    "nodes": 711,
+    "catalogRows": 18,
+    "catalogImages": 18
   }
 }

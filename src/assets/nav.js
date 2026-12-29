@@ -52,7 +52,7 @@
     let state = 'idle'; // idle | pending | dragging | scrolling | settling | disabled
     let pointerId = null;
     let startX = 0, startY = 0, base = 0, intent = 0, settleTarget = 0;
-    let samples = [], raf = 0, prevFrame = 0, settleV = 0, settleOffset = 0;
+    let samples = [], raf = 0, prevFrame = 0, settleV = 0, settleOffset = 0, pendingSettle = null;
     let wheelCooldown = 0, sheetDrag = null;
     const scrollPositions = Object.create(null);
 
@@ -120,6 +120,7 @@
       raf = 0;
       settleOffset = 0;
       settleV = 0;
+      pendingSettle = null;
     }
 
     function commit(target, opts = {}) {
@@ -170,6 +171,7 @@
         hooks.onBlocked?.(PAGES[target]);
         target = active;
       }
+      pendingSettle = null;
       settleTarget = target;
       const from = currentVisualOffset();
       const goal = (target - active) * W;
@@ -237,7 +239,11 @@
       if (dialogOpen() || textFocus()) return;
       if (e.pointerType === 'mouse' && (e.button !== 0 || e.target.closest('button, a, label, input, textarea, select, summary, [role="button"]'))) return;
       if (e.target.closest('input, textarea, select, [contenteditable], .no-swipe')) return;
-      if (state === 'settling') stopAnimation();
+      if (state === 'settling') {
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+        pendingSettle = settleTarget;
+      }
       pointerId = e.pointerId;
       startX = e.clientX; startY = e.clientY;
       intent = e.pointerType === 'mouse' ? 24 : G.directionLock;
@@ -253,13 +259,13 @@
       if (samples.length > 8) samples.shift();
       if (state === 'pending') {
         if (Math.abs(dy) > intent && Math.abs(dy) >= Math.abs(dx) / G.verticalDominance) {
-          if (verticalScrollable(e.target, dy)) { state = 'scrolling'; pointerId = null; return; }
+          if (verticalScrollable(e.target, dy)) { state = 'scrolling'; return; }
         }
         if (Math.abs(dx) > intent && Math.abs(dx) > Math.abs(dy) * G.verticalDominance) {
           const target = dx < 0 ? active + 1 : active - 1;
           if (!canEnter(target)) {
-            state = 'scrolling'; pointerId = null;
-            if (Math.abs(dx) > intent * 2) hooks.onBlocked?.(PAGES[target]);
+            state = 'idle'; pointerId = null;
+            if (target >= 0 && target < PAGES.length && Math.abs(dx) > intent * 2) hooks.onBlocked?.(PAGES[target]);
             return;
           }
           state = 'dragging';
@@ -275,8 +281,12 @@
 
     function onPointerUp(e) {
       if (e.pointerId !== pointerId) return;
+      if (state !== 'dragging') {
+        pointerId = null; state = 'idle';
+        if (pendingSettle != null && pendingSettle !== active) settle(pendingSettle, { focus: false });
+        return;
+      }
       pointerId = null;
-      if (state !== 'dragging') { state = 'idle'; return; }
       const delta = currentVisualOffset();
       const v = velocity();
       const projected = delta + v * G.projection;
@@ -290,7 +300,11 @@
     function onPointerCancel(e) {
       if (e.pointerId !== pointerId) return;
       pointerId = null;
-      if (state === 'dragging' || state === 'pending') settle(active, { focus: false });
+      if (state === 'dragging') settle(active, { focus: false });
+      else if (state === 'pending') {
+        state = 'idle';
+        if (pendingSettle != null && pendingSettle !== active) settle(pendingSettle, { focus: false });
+      }
     }
 
     function onKeyDown(e) {

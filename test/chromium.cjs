@@ -40,7 +40,7 @@ function startServer(root, extra = {}) {
         hash ^= hash << 13; hash ^= hash >>> 17; hash ^= hash << 5;
         if ((hash >>> 0) % 2) cells.push(`M${x + 4} ${y + 4}h1v1H${x + 4}z`);
       }
-      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' });
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400, immutable' });
       res.end(`<svg xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" viewBox="0 0 37 37"><rect width="37" height="37" fill="#fff"/><path fill="#000" d="${cells.join('')}"/></svg>`);
       return;
     }

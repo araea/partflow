@@ -125,7 +125,11 @@ public final class MainActivity extends Activity {
                     try {
                         if ("/qr.svg".equals(path) && uri.getEncodedQuery() != null && uri.getEncodedQuery().length() <= 3 * QrCode.MAX_TEXT_BYTES + 5) {
                             byte[] svg = QrCode.svg(uri.getQueryParameter("text")).getBytes(StandardCharsets.UTF_8);
-                            return new WebResourceResponse("image/svg+xml", "UTF-8", 200, "OK", RESPONSE_HEADERS, new ByteArrayInputStream(svg));
+                            // Content-addressed by text: safe to cache in WebView memory, avoids repeated SVG decode.
+                            Map<String, String> qrHeaders = Map.of(
+                                "X-Content-Type-Options", "nosniff", "Cache-Control", "public, max-age=86400, immutable",
+                                "Referrer-Policy", "no-referrer");
+                            return new WebResourceResponse("image/svg+xml", "UTF-8", 200, "OK", qrHeaders, new ByteArrayInputStream(svg));
                         }
                         if (ASSETS.containsKey(path)) return new WebResourceResponse(ASSETS.get(path), "UTF-8", 200, "OK",
                             RESPONSE_HEADERS, getAssets().open(path.substring(1)));

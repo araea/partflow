@@ -53,12 +53,14 @@ async function main() {
 
   // Initial deep link resolves to library; indicator and breadcrumb follow.
   check('deep link initial page', await cdp.eval(`document.body.dataset.currentPage`) === 'library');
+  check('deep link renders catalog rows', await cdp.eval(`document.querySelectorAll('#catalog-window .catalog-row').length`) > 0,
+    await cdp.eval(`document.getElementById('catalog-count').textContent`));
   check('breadcrumb sync', await cdp.eval(`document.getElementById('breadcrumb-current').textContent`) === '料号库');
   check('dock aria-current', await cdp.eval(`document.querySelector('.nav-btn[aria-current="page"]').dataset.page`) === 'library');
 
   // Short drag below threshold rolls back.
   await swipe(cdp, 340, 450, 315, 450, 6, 8); // -25px < 0.28*412=115px
-  await sleep(350);
+  await idle(cdp);
   check('sub-threshold drag rolls back', await cdp.eval(`document.body.dataset.currentPage`) === 'library');
 
   // Long horizontal drag to settings (index 3).
@@ -67,17 +69,19 @@ async function main() {
   check('long drag advances one page', await cdp.eval(`document.body.dataset.currentPage`) === 'settings',
     await cdp.eval(`window.partFlowNavState().state`));
 
-  // Boundary page right swipe rubber-bands and stays on settings.
-  await swipe(cdp, 60, 450, 360, 450, 14, 8);
-  await sleep(350);
-  check('boundary page does not overflow', await cdp.eval(`document.body.dataset.currentPage`) === 'settings');
+  // Boundary page left swipe rubber-bands and stays on settings.
+  await swipe(cdp, 360, 450, 60, 450, 14, 8);
+  await idle(cdp);
+  check('boundary page does not overflow', await cdp.eval(`document.body.dataset.currentPage`) === 'settings',
+    await cdp.eval(`window.partFlowNavState().state`));
 
   // Vertical drag inside catalog stays on page (no horizontal view switch).
   await cdp.eval(`document.querySelector('.nav-btn[data-page="library"]').click()`);
   await sleep(200);
   await swipe(cdp, 200, 600, 200, 300, 12, 8);
-  await sleep(350);
-  check('vertical drag locked to scroll', await cdp.eval(`document.body.dataset.currentPage`) === 'library');
+  await idle(cdp);
+  check('vertical drag locked to scroll', await cdp.eval(`document.body.dataset.currentPage`) === 'library',
+    await cdp.eval(`window.partFlowNavState().state`));
 
   // Fast flick across threshold.
   await swipe(cdp, 360, 450, 110, 450, 3, 2);
@@ -90,7 +94,7 @@ async function main() {
   await cdp.eval(`document.getElementById('add-code').click()`);
   await sleep(100);
   await swipe(cdp, 360, 450, 60, 450, 10, 8);
-  await sleep(350);
+  await idle(cdp);
   check('dialog blocks pager', await cdp.eval(`document.body.dataset.currentPage`) === 'library' && await cdp.eval(`document.getElementById('edit-dialog').open`));
   await cdp.eval(`document.getElementById('edit-dialog').close('cancel')`);
   await sleep(100);
@@ -98,7 +102,7 @@ async function main() {
   // Focused text input blocks pager.
   await cdp.eval(`document.getElementById('search').focus()`);
   await swipe(cdp, 360, 450, 60, 450, 10, 8);
-  await sleep(350);
+  await idle(cdp);
   check('text input blocks pager', await cdp.eval(`document.body.dataset.currentPage`) === 'library');
   await cdp.eval(`document.getElementById('search').blur()`);
 

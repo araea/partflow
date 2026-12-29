@@ -6,6 +6,11 @@
       "detail": ""
     },
     {
+      "name": "deep link renders catalog rows",
+      "pass": true,
+      "detail": "显示 100 条 · 100 条已配码"
+    },
+    {
       "name": "breadcrumb sync",
       "pass": true,
       "detail": ""
@@ -28,12 +33,12 @@
     {
       "name": "boundary page does not overflow",
       "pass": true,
-      "detail": ""
+      "detail": "idle"
     },
     {
       "name": "vertical drag locked to scroll",
       "pass": true,
-      "detail": ""
+      "detail": "idle"
     },
     {
       "name": "fast flick switches page",
@@ -73,7 +78,7 @@
     {
       "name": "mid-transition reverse cancels to queue",
       "pass": true,
-      "detail": "scrolling"
+      "detail": "idle"
     },
     {
       "name": "rapid consecutive swipes advance twice",
@@ -83,7 +88,7 @@
     {
       "name": "transform frame budget < 8ms",
       "pass": true,
-      "detail": "max 0.100ms avg 0.005ms"
+      "detail": "max 0.100ms avg 0.010ms"
     },
     {
       "name": "reduced motion switches instantly",
@@ -93,6 +98,6 @@
   ],
   "frames": {
     "max": 0.10000000894069672,
-    "avg": 0.005000000198682149
+    "avg": 0.010000000149011612
   }
 }

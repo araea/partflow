@@ -130,7 +130,7 @@
     ]
   },
   "sw": {
-    "scope": "http://127.0.0.1:41627/",
+    "scope": "http://127.0.0.1:44365/",
     "active": true,
     "caches": [
       "partflow-v2.0.0"
