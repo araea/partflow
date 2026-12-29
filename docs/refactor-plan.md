@@ -7,7 +7,7 @@
 ## 基线
 
 - 历史基线 `1.13.0`（`b39fd8c`，`docs/evidence/baseline.json`）：全量重绘 519.8ms、搜索 5.68ms。
-- 现状基线 `2.0.0`（`67f949c`，tag `v2.0.0`，本机同条件实测 `docs/evidence/bench-2.0.0.json`）：
+- 现状基线 `2.0.0`（最终提交 `67f949c`，本机同条件实测 `docs/evidence/bench-2.0.0.json`）：
   已做虚拟列表与按页渲染，页面切换仍每次重建 3000 条令牌（16–26ms），冷启动 `getAll()` 3000 条
   （186ms），扫码推进需等待 `/qr.svg` 图片加载（tap→就绪 17.9ms），云端 PWA 无 `/qr.svg` 导致
   二维码空白。
