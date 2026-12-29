@@ -8,7 +8,7 @@
     {
       "name": "deep link renders catalog rows",
       "pass": true,
-      "detail": "显示 100 条 · 100 条已配码"
+      "detail": ""
     },
     {
       "name": "breadcrumb sync",
@@ -23,25 +23,25 @@
     {
       "name": "sub-threshold drag rolls back",
       "pass": true,
-      "detail": ""
+      "detail": "{\"page\":\"library\",\"count\":1,\"empty\":false,\"transforms\":[\"\"]}"
     },
     {
       "name": "long drag advances one page",
       "pass": true,
-      "detail": "idle"
+      "detail": "{\"page\":\"settings\",\"count\":1,\"empty\":false,\"transforms\":[\"\"]}"
+    },
+    {
+      "name": "right-then-left repeated never blanks",
+      "pass": true,
+      "detail": "4 alternating swipes clean"
     },
     {
       "name": "boundary page does not overflow",
       "pass": true,
-      "detail": "idle"
+      "detail": "{\"page\":\"settings\",\"count\":1,\"empty\":false,\"transforms\":[\"\"]}"
     },
     {
       "name": "vertical drag locked to scroll",
-      "pass": true,
-      "detail": "idle"
-    },
-    {
-      "name": "fast flick switches page",
       "pass": true,
       "detail": ""
     },
@@ -76,19 +76,19 @@
       "detail": ""
     },
     {
-      "name": "mid-transition reverse cancels to queue",
+      "name": "swipe queue to scan",
       "pass": true,
-      "detail": "idle"
+      "detail": "{\"page\":\"scan\",\"count\":1,\"empty\":false,\"transforms\":[\"\"]}"
     },
     {
-      "name": "rapid consecutive swipes advance twice",
+      "name": "dock returns to queue",
       "pass": true,
       "detail": ""
     },
     {
       "name": "transform frame budget < 8ms",
       "pass": true,
-      "detail": "max 0.100ms avg 0.010ms"
+      "detail": "max 0.100ms avg 0.005ms"
     },
     {
       "name": "reduced motion switches instantly",
@@ -98,6 +98,6 @@
   ],
   "frames": {
     "max": 0.10000000894069672,
-    "avg": 0.010000000149011612
+    "avg": 0.0049999999503294625
   }
 }

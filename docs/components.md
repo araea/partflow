@@ -15,7 +15,7 @@
 | 目录虚拟列表 | `#catalog`, `#catalog-window` | 固定行高 56px，配对 140px | `--row-pad`, `--hairline` | 仅渲染视口 ±240px 内的行，DOM 池复用 |
 | 目录行 | `.catalog-row` | 高 56px，配对 54px | `--surface`, `--layer` | 缩略图、料号、左右标、供应商、生产日期、状态徽标 |
 | 错误摘要 | `.error-panel` | 左侧 4px 强调线 | `--error`, `--surface` | 置顶、移焦点、跳转链接、行内同文案、`aria-invalid` |
-| 分页轨道 | `.pager-track` | 100% 视口宽 | `touch-action: pan-y` | `translate3d` 合成层，方向锁与惯性吸附 |
+| 分页轨道 | `.pager-track` | 100% 视口宽 | `touch-action: pan-y` | `translate3d` 合成层，12px 方向锁、1:1 跟手、25% 阈值落位 |
 | 底栏 | `.dock` | 4 等分，按钮 56px | `--surface`, `--tonal` | `.nav-indicator` 随手势进度滑动，`aria-current` |
 | 面包屑 | `.breadcrumb` | 顶栏内联 | `--muted`, `--ink` | `aria-label="当前位置"`，与路由同步 |
 | 进度条 | `.scan-progress` | 高 8px，直角 | `--layer-2`, `--primary` | 原生 `<progress>`，`aria-label` 实时值 |

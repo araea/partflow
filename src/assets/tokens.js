@@ -36,24 +36,7 @@ window.PartFlowTokens = {
         0.38,
         0.9
       ]
-    },
-    "settle": {
-      "stiffness": 520,
-      "damping": 38,
-      "mass": 1
     }
-  },
-  "gesture": {
-    "directionLock": 16,
-    "verticalDominance": 1.2,
-    "distanceRatio": 0.28,
-    "velocityThreshold": 0.45,
-    "projection": 180,
-    "rubberBand": 0.28,
-    "edgeBounceMax": 72,
-    "interruptTolerance": 4,
-    "historyWindow": 100,
-    "maxConcurrent": 2
   },
   "touch": {
     "min": 44,

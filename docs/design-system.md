@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | 48px（M3）vs 32px（MUI/shadcn/Base）vs 24px（Carbon xs） | 主操作与列表行 48px，绝对底线 44px；只有非交互元信息可用 12px | 触屏工业场景 + WCAG 2.2 AAA + Fluent 密度不改目标 |
 | 8px（M3/Carbon/Ant）vs 4px（Fluent/Geist/Chakra）vs 5px（GOV.UK） | 4px 原子、8px 主节律；长文帮助块允许 4px 微调 | 同时满足表格紧凑与表单呼吸 |
-| 弹性动效（M3 Expressive）vs 静止（Geist/GOV.UK） |  productive 曲线 `cubic-bezier(0.2,0,0.38,0.9)`、90/150/240/280ms；仅手势跟手与吸附使用物理弹簧 | 高频重复操作，动效不抢注意力 |
+| 弹性动效（M3 Expressive）vs 静止（Geist/GOV.UK） | productive 曲线 `cubic-bezier(0.2,0,0.38,0.9)`、90/150/240/280ms；页面滑动 1:1 跟手、松手直接落位，不用弹簧与惯性 | 高频重复操作，动效不抢注意力，避免状态残留 |
 | 装饰圆角（M3）vs 0px（Carbon/GOV.UK） | 控件 6px、表面 8px、卡片 12px、英雄区 20px、数据标记与状态条 0px、选中态药丸 | Geist/M3 形状收敛 |
 | 重阴影（Fluent/Spectrum）vs 细线（Geist/GOV.UK） | 1px 轮廓 + 色调表面分层；仅原生 `<dialog>` 用一层柔和阴影 | 强光屏下阴影不可靠 |
 | 对话式（Ant Design X）vs Do-first | Do-first 固定入口，四阶段文字反馈 | 确定性业务流程，不允许生成式 UI |

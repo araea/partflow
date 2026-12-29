@@ -28,21 +28,8 @@
     "press": { "duration": 90, "curve": [0.2, 0, 0.38, 0.9] },
     "state": { "duration": 150, "curve": [0.2, 0, 0.38, 0.9] },
     "geometry": { "duration": 240, "curve": [0.2, 0, 0.38, 0.9] },
-    "sheet": { "duration": 280, "curve": [0.2, 0, 0.38, 0.9] },
-    "settle": { "stiffness": 520, "damping": 38, "mass": 1 }
+    "sheet": { "duration": 280, "curve": [0.2, 0, 0.38, 0.9] }
   },
   "touch": { "min": 44, "preferred": 48, "gap": 8 },
-  "gesture": {
-    "directionLock": 16,
-    "verticalDominance": 1.2,
-    "distanceRatio": 0.28,
-    "velocityThreshold": 0.45,
-    "projection": 180,
-    "rubberBand": 0.28,
-    "edgeBounceMax": 72,
-    "interruptTolerance": 4,
-    "historyWindow": 100,
-    "maxConcurrent": 2
-  },
   "z": { "dock": 10, "notice": 20, "backdrop": 100, "dialog": 110, "pager": 5 }
 }
