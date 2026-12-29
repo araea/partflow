@@ -20,7 +20,7 @@ function startServer(root, extra = {}) {
     '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
     '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8',
-    '.png': 'image/png', '.webmanifest': 'application/manifest+json; charset=utf-8'
+    '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json; charset=utf-8'
   };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -109,7 +109,7 @@ async function launch() {
   const browser = spawn('chromium-browser', [
     '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
     '--hide-scrollbars', '--remote-debugging-port=0', '--mute-audio', '--no-first-run'
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let stderr = '';
   browser.stderr.on('data', d => stderr += d.toString());
   const wsUrl = await new Promise((resolve, reject) => {
@@ -134,7 +134,10 @@ async function launch() {
     async close() {
       cdp.close();
       try { await fetchText(`http://127.0.0.1:${port}/json/close/${target.id}`); } catch {}
-      browser.kill('SIGKILL');
+      try { await fetchText(`http://127.0.0.1:${port}/json/close/${target.id}`); } catch {}
+      try { await new Promise(resolve => { const req = http.get(`http://127.0.0.1:${port}/json/version`, () => {}); req.on('error', resolve); req.on('close', resolve); setTimeout(resolve, 100); }); } catch {}
+      try { process.kill(-browser.pid, 'SIGKILL'); } catch {}
+      try { browser.kill('SIGKILL'); } catch {}
     }
   };
 }

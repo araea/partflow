@@ -1,13 +1,13 @@
 <resources>
     <style name="PartFlowTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#F3F7EE</item>
+        <item name="android:windowBackground">#F3F5EF</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
-        <item name="android:windowSplashScreenBackground">#F3F7EE</item>
+        <item name="android:windowSplashScreenBackground">#F3F5EF</item>
         <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
-        <item name="android:colorAccent">#3C5900</item>
+        <item name="android:colorAccent">#475D00</item>
     </style>
 </resources>

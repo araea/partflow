@@ -1,36 +1,36 @@
 {
   "sets": {
     "dark/clay": {
-      "pairs": 20,
-      "min_ratio": 3.36
+      "pairs": 35,
+      "min_ratio": 3.53
     },
     "dark/indigo": {
-      "pairs": 20,
-      "min_ratio": 3.36
+      "pairs": 35,
+      "min_ratio": 3.52
     },
     "dark/mist": {
-      "pairs": 20,
-      "min_ratio": 3.41
+      "pairs": 35,
+      "min_ratio": 3.56
     },
     "dark/olive": {
-      "pairs": 20,
-      "min_ratio": 3.41
+      "pairs": 35,
+      "min_ratio": 3.54
     },
     "light/clay": {
-      "pairs": 20,
-      "min_ratio": 3.96
+      "pairs": 35,
+      "min_ratio": 3.53
     },
     "light/indigo": {
-      "pairs": 20,
-      "min_ratio": 4.0
+      "pairs": 35,
+      "min_ratio": 3.51
     },
     "light/mist": {
-      "pairs": 20,
-      "min_ratio": 3.95
+      "pairs": 35,
+      "min_ratio": 3.47
     },
     "light/olive": {
-      "pairs": 20,
-      "min_ratio": 3.94
+      "pairs": 35,
+      "min_ratio": 3.49
     }
   },
   "failures": []

@@ -3,86 +3,98 @@
     "density": {
       "variants": [
         {
-          "name": "A·舒适 56px",
-          "height": 56,
-          "visibleRows": 6,
+          "name": "A · 舒适 56px",
+          "visibleRows": 8,
           "rowHeight": 56,
-          "minTarget": 56,
-          "audit": 0
+          "minTarget": 49,
+          "rootFont": 16,
+          "audit": {
+            "overflow": 0
+          }
         },
         {
-          "name": "B·紧凑 48px",
-          "height": 48,
-          "visibleRows": 7,
+          "name": "B · 紧凑 48px",
+          "visibleRows": 9,
           "rowHeight": 48,
-          "minTarget": 48,
-          "audit": 0
+          "minTarget": 45,
+          "rootFont": 16,
+          "audit": {
+            "overflow": 0
+          }
         },
         {
-          "name": "C·极限 44px",
-          "height": 44,
-          "visibleRows": 7,
-          "rowHeight": 44,
-          "minTarget": 44,
-          "audit": 0
+          "name": "C · 大字号 63px",
+          "visibleRows": 6,
+          "rowHeight": 63,
+          "minTarget": 57.3,
+          "rootFont": 18,
+          "audit": {
+            "overflow": 0
+          }
         }
       ],
-      "chosen": "B·紧凑 48px",
-      "reason": "48px 满足 M3 48dp 与 WCAG 44px 底线，比 56px 同屏多 2–3 行；44px 无安全余量"
-    },
-    "header": {
-      "variants": [
-        {
-          "name": "方案 A",
-          "topbarHeight": 60,
-          "composerTop": 150,
-          "breadcrumbVisible": true,
-          "overlap": false
-        },
-        {
-          "name": "方案 B",
-          "topbarHeight": 48,
-          "composerTop": 142,
-          "breadcrumbVisible": false,
-          "overlap": false
-        },
-        {
-          "name": "方案 C",
-          "topbarHeight": 52,
-          "composerTop": 127,
-          "breadcrumbVisible": true,
-          "overlap": false
-        }
-      ],
-      "chosen": "方案 A",
-      "reason": "面包屑常驻且页标题不挤占首屏，清单输入框起始位置与方案 C 接近但层级更清楚"
+      "chosen": "B · 紧凑 48px（默认保持舒适 56px，紧凑只收紧列表；大字号等比放大）",
+      "reason": "紧凑 48px 同屏多显示 1–2 行且仍高于 44px 触控底线；大字号 112.5% 后行高 63px，真实放大字号与触控盒"
     },
     "scan": {
       "variants": [
         {
           "name": "方案 A",
-          "qrSize": 388,
+          "qrSize": 384,
+          "advanceBottom": 759,
           "advanceVisible": true,
-          "advanceBottom": 711,
-          "dockVisible": true
+          "advanceHeight": 56,
+          "slotHeight": 70,
+          "dockVisible": true,
+          "topbarVisible": true
         },
         {
           "name": "方案 B",
-          "qrSize": 388,
+          "qrSize": 384,
+          "advanceBottom": 707,
           "advanceVisible": true,
-          "advanceBottom": 711,
-          "dockVisible": false
+          "advanceHeight": 56,
+          "slotHeight": 70,
+          "dockVisible": false,
+          "topbarVisible": false
         },
         {
           "name": "方案 C",
-          "qrSize": 388,
+          "qrSize": 384,
+          "advanceBottom": 734,
           "advanceVisible": true,
-          "advanceBottom": 707,
-          "dockVisible": true
+          "advanceHeight": 56,
+          "slotHeight": 54,
+          "dockVisible": true,
+          "topbarVisible": true
         }
       ],
       "chosen": "方案 A",
-      "reason": "三方案二维码均为 388px（受容器宽度限制）；A 保留四页 Dock 与手势定位联动，确认按钮底边 711px 完全在首屏内"
+      "reason": "在 412px 手机上三方案的二维码都达到内容区宽度上限（384px）；A 保留顶栏定位、离线状态、四页 Dock 与手势分页联动，主操作按钮底边 759px 位于 915px 首屏内；B 隐藏导航与离线状态却未换来更大的码；C 缩小地址读数且无尺寸收益"
+    },
+    "typography": {
+      "variants": [
+        {
+          "name": "方案 A",
+          "display": "\"Barlow Condensed\"",
+          "mono": "\"IBM Plex Mono\"",
+          "slotWidth": 155
+        },
+        {
+          "name": "方案 B",
+          "display": "Geist",
+          "mono": "\"IBM Plex Mono\"",
+          "slotWidth": 155
+        },
+        {
+          "name": "方案 C",
+          "display": "system-ui",
+          "mono": "ui-monospace",
+          "slotWidth": 155
+        }
+      ],
+      "chosen": "方案 A",
+      "reason": "Barlow Condensed 大号地址读数给出仪器感，IBM Plex Mono 的点阵零与带尾 1/l 让料号 I/1、O/0 可辨，Geist 覆盖拉丁界面字；方案 C 回到通用系统字，失去辨识度"
     }
   },
   "shots": {
@@ -100,31 +112,273 @@
   "audits": {
     "light-queue": {
       "horizontalOverflow": 0,
-      "rowCount": 0,
+      "nodeCount": 639,
+      "catalogNodes": 0,
       "smallTargets": [],
       "clipped": [],
-      "problems": []
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": null,
+        "monoNumeric": null,
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "queue"
     },
     "light-library": {
       "horizontalOverflow": 0,
-      "rowCount": 12,
+      "nodeCount": 926,
+      "catalogNodes": 12,
       "smallTargets": [],
       "clipped": [],
-      "problems": []
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "library"
+    },
+    "light-scan": {
+      "horizontalOverflow": 0,
+      "nodeCount": 926,
+      "catalogNodes": 0,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "scan"
+    },
+    "light-sheet": {
+      "horizontalOverflow": 0,
+      "nodeCount": 924,
+      "catalogNodes": 12,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "library"
     },
     "dark-queue": {
       "horizontalOverflow": 0,
-      "rowCount": 12,
+      "nodeCount": 924,
+      "catalogNodes": 0,
       "smallTargets": [],
       "clipped": [],
-      "problems": []
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "queue"
     },
     "dark-library": {
       "horizontalOverflow": 0,
-      "rowCount": 12,
+      "nodeCount": 924,
+      "catalogNodes": 12,
       "smallTargets": [],
       "clipped": [],
-      "problems": []
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "library"
+    },
+    "dark-scan": {
+      "horizontalOverflow": 0,
+      "nodeCount": 924,
+      "catalogNodes": 0,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "scan"
+    },
+    "dark-sheet": {
+      "horizontalOverflow": 0,
+      "nodeCount": 924,
+      "catalogNodes": 12,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "library"
+    },
+    "density-A": {
+      "horizontalOverflow": 0,
+      "nodeCount": 924,
+      "catalogNodes": 12,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "library"
+    },
+    "density-B": {
+      "horizontalOverflow": 0,
+      "nodeCount": 956,
+      "catalogNodes": 13,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "library"
+    },
+    "density-C": {
+      "horizontalOverflow": 0,
+      "nodeCount": 892,
+      "catalogNodes": 11,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "18px",
+        "body": "16.875px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "library"
+    },
+    "scan-live": {
+      "horizontalOverflow": 0,
+      "nodeCount": 924,
+      "catalogNodes": 0,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "scan"
+    },
+    "jump": {
+      "horizontalOverflow": 0,
+      "nodeCount": 1020,
+      "catalogNodes": 0,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "70.04px"
+      },
+      "page": "scan"
+    },
+    "narrow-queue": {
+      "horizontalOverflow": 0,
+      "nodeCount": 1022,
+      "catalogNodes": 0,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "57.6px"
+      },
+      "page": "queue"
+    },
+    "narrow-library": {
+      "horizontalOverflow": 0,
+      "nodeCount": 1022,
+      "catalogNodes": 12,
+      "smallTargets": [],
+      "clipped": [],
+      "overlaps": [],
+      "problems": [],
+      "typo": {
+        "rootFontSize": "16px",
+        "body": "15px",
+        "monoFamily": "\"IBM Plex Mono\"",
+        "monoNumeric": "tabular-nums",
+        "displayFamily": "\"Barlow Condensed\"",
+        "scanSlotSize": "57.6px"
+      },
+      "page": "library"
     }
   },
   "pixels": {
@@ -138,5 +392,19 @@
       "samples": 1,
       "failures": []
     }
+  },
+  "typography": {
+    "tokens": {
+      "display": "\"Barlow Condensed\", \"Roboto Condensed\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Noto Sans SC\", system-ui, sans-serif",
+      "sans": "\"Geist\", \"Noto Sans CJK SC\", \"PingFang SC\", \"Noto Sans SC\", system-ui, -apple-system, sans-serif",
+      "mono": "\"IBM Plex Mono\", ui-monospace, \"Roboto Mono\", \"SF Mono\", \"Noto Sans Mono CJK SC\", monospace"
+    },
+    "fontsLoaded": [
+      "Geist 400 700 loaded",
+      "Barlow Condensed 700 loaded",
+      "IBM Plex Mono 400 loaded",
+      "IBM Plex Mono 500 loaded",
+      "IBM Plex Mono 600 loaded"
+    ]
   }
 }

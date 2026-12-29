@@ -1,24 +1,28 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light" data-palette="olive">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#F3F7EE">
+  <meta name="theme-color" content="#F3F5EF">
   <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
   <link rel="stylesheet" href="tokens.css">
   <title>顺码 · 离线</title>
   <style>
     body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--paper); color: var(--ink); font: var(--type-body-weight) var(--type-body-size)/var(--type-body-lh) var(--font-sans); }
     main { max-width: 360px; text-align: center; }
-    img { width: 56px; height: 56px; border-radius: var(--radius-md); }
-    h1 { font-size: var(--type-title-size); margin: 16px 0 8px; }
-    p { color: var(--muted); margin: 0 0 20px; }
-    button { min-height: var(--touch-preferred); padding: 8px 20px; border: 0; border-radius: var(--radius-sm); background: var(--primary); color: var(--on-primary); font-weight: 720; }
+    .plate { display: inline-grid; place-items: center; width: 72px; height: 72px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
+    .plate img { width: 52px; height: 52px; border-radius: 12px; }
+    .overline { display: block; margin-top: 18px; color: var(--muted); font: 600 11px/1.2 var(--font-mono); letter-spacing: .09em; }
+    h1 { font-size: var(--type-title-size); line-height: var(--type-title-lh); font-weight: var(--type-title-weight); letter-spacing: var(--type-title-tracking); margin: 6px 0 8px; }
+    p { color: var(--muted); margin: 0 0 22px; font-size: var(--type-secondary-size); line-height: 1.6; }
+    button { min-height: var(--h-control); padding: 8px 22px; border: 0; border-radius: var(--radius-sm); background: var(--primary); color: var(--on-primary); font-weight: 650; cursor: pointer; }
+    button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   </style>
 </head>
 <body>
   <main>
-    <img src="icons/favicon.svg" alt="">
+    <span class="plate"><img src="icons/favicon.svg" alt=""></span>
+    <span class="overline">OFFLINE · 离线</span>
     <h1>页面暂不可用</h1>
     <p>本机缓存尚未就绪。请重新打开；Android App 的界面与料号库随安装包保存在本机，不依赖网络。</p>
     <button type="button" onclick="location.reload()">重新加载</button>

@@ -28,7 +28,7 @@ handle @partflowApp {
 		Cache-Control "no-cache, max-age=0, must-revalidate"
 		Service-Worker-Allowed "/partflow/app/"
 	}
-	@assets path /partflow/app/icons/* /partflow/app/style.css /partflow/app/tokens.css /partflow/app/app.js /partflow/app/nav.js /partflow/app/model.js /partflow/app/theme.js /partflow/app/tokens.js /partflow/app/mark.svg
+	@assets path /partflow/app/icons/* /partflow/app/fonts/* /partflow/app/style.css /partflow/app/tokens.css /partflow/app/app.js /partflow/app/nav.js /partflow/app/model.js /partflow/app/theme.js /partflow/app/tokens.js /partflow/app/qr.js /partflow/app/engine.js /partflow/app/mark.svg
 	header @assets Cache-Control "public, max-age=86400"
 	uri strip_prefix /partflow/app
 	file_server

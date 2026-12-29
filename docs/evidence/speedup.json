@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-29T14:33:08.144Z",
+  "vs200": {
+    "coldStart": {
+      "v2": 186.1,
+      "v3": 77,
+      "speedup": 2.4
+    },
+    "bootWork": {
+      "v2": 144.3,
+      "v3": 33.8,
+      "speedup": 4.3
+    },
+    "fullRender": {
+      "v2": 18.9,
+      "v3": 1.1,
+      "speedup": 17.2
+    },
+    "libraryEnter": {
+      "v2": 16,
+      "v3": 0.7,
+      "speedup": 22.9
+    },
+    "searchWarm": {
+      "v2": 0.559,
+      "v3": 0.022,
+      "speedup": 25.4
+    },
+    "searchCold": {
+      "v2": 3.4,
+      "v3": 1,
+      "speedup": 3.4
+    },
+    "chipToggle": {
+      "v2": 7.3,
+      "v3": 0.7,
+      "speedup": 10.4
+    },
+    "scrollDispatch": {
+      "v2": 0,
+      "v3": 0.1,
+      "speedup": 0
+    },
+    "scanStart": {
+      "v2": 0.19600000023841857,
+      "v3": 0.1560000002384186,
+      "speedup": 1.3
+    },
+    "scanAdvanceSync": {
+      "v2": 2.8,
+      "v3": 3.4,
+      "speedup": 0.8
+    },
+    "scanAdvanceReady": {
+      "v2": 17.9,
+      "v3": 3.4,
+      "speedup": 5.3
+    }
+  },
+  "vs113": {
+    "fullRender": {
+      "v113": 519.8,
+      "v3": 1.1,
+      "speedup": 472.5
+    },
+    "search": {
+      "v113": 5.68,
+      "v3": 0.022,
+      "speedup": 258.2
+    },
+    "chipToggle": {
+      "v113": 3.97,
+      "v3": 0.7,
+      "speedup": 5.7
+    },
+    "scanStart": {
+      "v113": 0.003999999761581421,
+      "v3": 0.1560000002384186,
+      "speedup": 0
+    }
+  },
+  "vsConventional": {
+    "search": {
+      "conventional": 0.775,
+      "ours": 0.022,
+      "speedup": 35.2
+    },
+    "render": {
+      "conventional": 97.2,
+      "ours": 0.7,
+      "speedup": 138.9
+    }
+  }
+}

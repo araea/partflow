@@ -1,12 +1,14 @@
 // Offline service worker for browser / PWA hosting. The Android WebView serves all assets from
 // the APK with LOAD_NO_CACHE and does not rely on this worker.
-const VERSION = 'partflow-v2.0.0';
+const VERSION = 'partflow-v3.0.0';
 const CORE = [
   './', './index.html', './offline.html', './manifest.webmanifest', './style.css', './tokens.css',
-  './theme.js', './tokens.js', './nav.js', './model.js', './app.js', './mark.svg',
+  './theme.js', './tokens.js', './nav.js', './model.js', './qr.js', './engine.js', './app.js', './mark.svg',
+  './fonts/geist.woff2', './fonts/barlow-condensed-700.woff2',
+  './fonts/ibm-plex-mono-400.woff2', './fonts/ibm-plex-mono-500.woff2', './fonts/ibm-plex-mono-600.woff2',
   './icons/favicon.svg', './icons/icon.svg', './icons/icon-maskable.svg', './icons/icon-monochrome.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png',
-  './icons/apple-touch-180.png'
+  './icons/apple-touch-180.png', './licenses/fonts.txt', './licenses/zxing.txt'
 ];
 
 self.addEventListener('install', event => {
@@ -30,24 +32,23 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.endsWith('/qr.svg')) {
-    // Dynamic QR payloads are generated locally; never cache them in SW.
-    event.respondWith(fetch(req).catch(() => new Response('', { status: 503 })));
-    return;
-  }
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    const cached = await cache.match(req);
     if (req.mode === 'navigate') {
       try {
         const fresh = await fetch(req);
         if (fresh.ok) { cache.put(req, fresh.clone()); return fresh; }
       } catch {}
-      return cached || await cache.match('./offline.html');
+      return (await cache.match(req)) || (await cache.match('./offline.html'));
     }
+    const cached = await cache.match(req, {ignoreSearch: false});
     if (cached) return cached;
-    const fresh = await fetch(req);
-    if (fresh.ok) cache.put(req, fresh.clone());
-    return fresh;
+    try {
+      const fresh = await fetch(req);
+      if (fresh.ok) cache.put(req, fresh.clone());
+      return fresh;
+    } catch {
+      return new Response('', {status: 503, statusText: 'offline'});
+    }
   })());
 });

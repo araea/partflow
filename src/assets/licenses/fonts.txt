@@ -1,0 +1,12 @@
+Bundled fonts (Latin subsets, generated with pyftsubset)
+
+Geist — Copyright (c) 2024 Vercel, in collaboration with basement.studio
+Licensed under the SIL Open Font License, Version 1.1. https://vercel.com/font
+
+Barlow Condensed (700) — Copyright (c) 2017 The Barlow Project Authors (Jeremy Tribby)
+Licensed under the SIL Open Font License, Version 1.1. https://github.com/jpt/barlow
+
+IBM Plex Mono — Copyright (c) 2017 IBM Corp.
+Licensed under the SIL Open Font License, Version 1.1. https://github.com/IBM/plex
+
+SIL Open Font License 1.1: https://openfontlicense.org/open-font-license-official-text/

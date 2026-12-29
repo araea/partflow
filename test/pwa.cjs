@@ -80,6 +80,30 @@ async function main() {
   await cdp.navigate(`${base}/index.html#/queue`);
   await until(cdp, `document.getElementById('main') && document.getElementById('dock')`);
   checks.offlineApp = await cdp.eval(`Boolean(document.getElementById('validate') && window.SortQR)`);
+  // Offline QR rendering: the JS engine paints library thumbnails and the scan code with zero network.
+  report.offlineQr = await cdp.eval(`(async () => {
+    const wait = async fn => { for (let i = 0; i < 200; i++) { if (fn()) return true; await new Promise(r => setTimeout(r, 20)); } return false; };
+    if (!await wait(() => !document.getElementById('add-code').disabled)) return {error: 'not ready'};
+    document.getElementById('sample').click();
+    document.querySelector('.nav-btn[data-page="library"]').click();
+    const lib = await wait(() => document.querySelectorAll('#catalog-window canvas[data-qr-text]').length > 0);
+    document.querySelector('.nav-btn[data-page="queue"]').click();
+    document.getElementById('validate').click();
+    await wait(() => document.getElementById('active-job').textContent.includes('已配齐'));
+    const b = [...document.querySelectorAll('#active-job button')].find(b => /开始扫码/.test(b.textContent));
+    if (!b) return {error: 'no start'};
+    b.click();
+    const dlg = document.getElementById('confirm-dialog');
+    await wait(() => dlg.open);
+    dlg.close('ok');
+    await wait(() => !document.getElementById('page-scan').hidden && !document.getElementById('advance').disabled);
+    const canvas = document.querySelector('#scan-content canvas[data-qr-text]');
+    if (!canvas || !canvas.dataset.qrText) return {error: 'no scan canvas'};
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let dark = 0; for (let i = 0; i < data.length; i += 4) if (data[i] < 128) dark++;
+    return {libraryThumbs: lib, qrText: canvas.dataset.qrText.slice(0, 24), darkPixels: dark, canvas: canvas.width};
+  })()`);
+  checks.offlineQr = Boolean(report.offlineQr && report.offlineQr.libraryThumbs && report.offlineQr.darkPixels > 2000 && report.offlineQr.canvas >= 720);
   // Unknown path falls back to offline.html.
   await cdp.navigate(`${base}/does-not-exist`);
   await sleep(200);

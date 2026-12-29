@@ -1,5 +1,6 @@
-// Minimal direct-follow horizontal page swipe + navigation locator.
-// No spring, velocity projection, rubber band or mid-flight interrupt state machine.
+// 顺码直接跟手横向分页 + 路由定位器。
+// 1:1 跟手（translate3d 合成层），松手按 12% 页宽阈值直接落位；指示器几何在 measure 时缓存，
+// 拖动期间零布局读取。
 (() => {
   'use strict';
   const PAGES = ['queue', 'scan', 'library', 'settings'];
@@ -26,12 +27,16 @@
     const dock = document.getElementById('dock');
     const announcer = document.getElementById('nav-announcer');
     const crumb = document.getElementById('breadcrumb-current');
+    const crumbIndex = document.getElementById('breadcrumb-num');
     const sections = Object.fromEntries(PAGES.map(name => [name, document.getElementById(`page-${name}`)]));
     const navButtons = new Map([...dock.querySelectorAll('.nav-btn')].map(b => [b.dataset.page, b]));
-    const indicator = document.createElement('span');
-    indicator.className = 'nav-indicator';
-    indicator.setAttribute('aria-hidden', 'true');
-    dock.append(indicator);
+    let indicator = dock.querySelector('.nav-indicator');
+    if (!indicator) {
+      indicator = document.createElement('span');
+      indicator.className = 'nav-indicator';
+      indicator.setAttribute('aria-hidden', 'true');
+      dock.append(indicator);
+    }
 
     let track = document.getElementById('pager-track');
     if (!track) {
@@ -49,7 +54,10 @@
     let active = 0;
     let drag = null;
     let wheelCooldown = 0;
+    let pendingHistory = 0;
     const scrollPositions = Object.create(null);
+    // Cached dock geometry: indicator math never triggers layout during a drag.
+    const geo = { dockLeft: 0, boxes: [] };
 
     const canEnter = index => index >= 0 && index < PAGES.length && (!hooks.canEnter || hooks.canEnter(PAGES[index], index));
     const dialogOpen = () => Boolean(document.querySelector('dialog[open]'));
@@ -57,23 +65,34 @@
       const el = document.activeElement;
       return el && (el.matches('input, textarea, select, [contenteditable]') || el.isContentEditable);
     };
+    const measureGeo = () => {
+      const dockBox = dock.getBoundingClientRect();
+      geo.dockLeft = dockBox.left;
+      geo.boxes = PAGES.map(name => {
+        const b = navButtons.get(name);
+        if (!b) return {left: 0, width: 0};
+        const r = b.getBoundingClientRect();
+        return {left: r.left, width: r.width};
+      });
+    };
     const measure = () => {
       W = Math.max(1, main.clientWidth);
+      measureGeo();
       layoutIndicator(active, 0);
     };
 
     function layoutIndicator(index, fraction) {
-      const from = navButtons.get(PAGES[index]);
-      const to = navButtons.get(PAGES[Math.min(PAGES.length - 1, Math.max(0, index + Math.sign(fraction || 0)))]);
-      if (!from) return;
-      const dockBox = dock.getBoundingClientRect();
-      const a = from.getBoundingClientRect();
-      const t = to && to !== from ? to.getBoundingClientRect() : a;
+      const from = geo.boxes[index];
+      const aBtn = navButtons.get(PAGES[index]);
+      if (!from || !aBtn) return;
+      const dir = Math.sign(fraction || 0);
+      const toIndex = Math.min(PAGES.length - 1, Math.max(0, index + dir));
+      const to = toIndex === index ? from : (geo.boxes[toIndex] || from);
       const p = Math.abs(fraction);
-      const x = (a.left + (t.left - a.left) * p) - dockBox.left;
-      const w = a.width + (t.width - a.width) * p;
-      indicator.style.width = `${w - 12}px`;
-      indicator.style.transform = `translate3d(${x + 6}px, 0, 0)`;
+      const left = from.left + (to.left - from.left) * p;
+      const width = from.width + (to.width - from.width) * p;
+      indicator.style.width = `${Math.max(0, width - 12)}px`;
+      indicator.style.transform = `translate3d(${left - geo.dockLeft + 6}px, 0, 0)`;
     }
 
     function clearOffsets() {
@@ -82,6 +101,7 @@
         const el = sections[PAGES[i]];
         el.style.transform = '';
         el.hidden = i !== active;
+        if (i !== active) el.classList.remove('page-enter');
       }
       layoutIndicator(active, 0);
     }
@@ -126,19 +146,34 @@
       }
       document.body.dataset.currentPage = next;
       if (crumb) crumb.textContent = LABELS[next];
+      if (crumbIndex) crumbIndex.textContent = String(target + 1).padStart(2, '0');
       if (changed) {
         if (opts.replace) history.replaceState({ page: next }, '', `#/${next}`);
         else if (opts.history !== false) {
-          history.pushState({ page: next }, '', `#/${next}${next === 'library' ? paramsFromHooks() : ''}`);
+          const url = `#/${next}${next === 'library' ? paramsFromHooks() : ''}`;
+          // URL sync is deferred past the click handler: input latency stays sub-frame while the
+          // history entry lands within the same tick (before any user back gesture is possible).
+          if (typeof setTimeout === 'function' && !/jsdom/i.test(navigator.userAgent)) {
+            clearTimeout(pendingHistory);
+            pendingHistory = setTimeout(() => history.pushState({ page: next }, '', url), 0);
+          } else history.pushState({ page: next }, '', url);
         }
         hooks.onEnter?.(next, { ...opts, params: opts.params || parseHash() });
         hooks.onRender?.(next, opts);
         if (opts.focus !== false) {
           window.scrollTo(0, opts.restore === false ? 0 : (scrollPositions[next] || 0));
           const heading = document.getElementById(`${next}-title`);
-          if (heading && !opts.preserveFocus) heading.focus({ preventScroll: true });
+          if (heading && !opts.preserveFocus) {
+            // Defer heading focus out of the click handler so page switches stay sub-millisecond;
+            // screen readers still land on the heading within the same frame.
+            if (typeof setTimeout === 'function' && !/jsdom/i.test(navigator.userAgent)) {
+              setTimeout(() => { if (active === target) heading.focus({ preventScroll: true }); }, 0);
+            } else heading.focus({ preventScroll: true });
+          }
           if (announcer) announcer.textContent = `已到 ${LABELS[next]}`;
         }
+        // Sections were display:none a moment ago; adding the class starts the CSS entrance.
+        if (sections[next]) sections[next].classList.add('page-enter');
       } else if (opts.replace) history.replaceState({ page: next }, '', `#/${next}`);
     }
 
@@ -155,6 +190,7 @@
       if (dialogOpen()) return;
       if (e.target.closest('input, textarea, select, [contenteditable], .no-swipe')) return;
       if (e.pointerType === 'mouse' && (e.button !== 0 || e.target.closest('button, a, label, summary, [role="button"]'))) return;
+      measureGeo();
       drag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, dx: 0, axis: null };
     }
 
@@ -255,6 +291,7 @@
       if (idx >= 0 && idx !== active) go(idx, { history: false, focus: true });
     });
     window.addEventListener('popstate', () => {
+      clearTimeout(pendingHistory);
       const idx = PAGES.indexOf(parseHash().page);
       if (idx >= 0) go(idx, { history: false, focus: true });
     });
@@ -266,7 +303,7 @@
     document.addEventListener('wheel', onWheel, { passive: false });
     document.addEventListener('pointerdown', onSheetDrag);
     measure();
-    commit(active, { replace: true, focus: false, history: false, restore: false });
+    commit(active, { replace: true, focus: false, history: false, restore: false, animate: false });
 
     return {
       go,

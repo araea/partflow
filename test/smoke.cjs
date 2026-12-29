@@ -56,7 +56,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     beforeParse(w) {
       Object.assign(w, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
       w.PartFlowAndroid = {copy: text => { clipboard = text; }, paste: () => clipboard, setDark() {}, scanMode() {}};
-      mockDialog(w);
+      mockDialog(w); w.HTMLCanvasElement.prototype.getContext = () => ({fillStyle:'', fillRect(){}, clearRect(){}, drawImage(){}});
       w.URL.createObjectURL = () => 'blob:test-fixture'; w.URL.revokeObjectURL = () => {};
     }
   });
@@ -122,7 +122,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     byId('draft').value = 'SORTQR/1\nRANGE 1-1\n6608763005BD7 | 1 | 1'; byId('validate').click();
     clickText(byId('active-job'), '开始扫码'); byId('confirm-dialog').close('ok');
     await until(() => !byId('page-scan').hidden);
-    assert.equal(new URL(byId('scan-content').querySelector('img').src).searchParams.get('text'), existing.qrText);
+    assert.equal(byId('scan-content').querySelector('canvas[data-qr-text]').dataset.qrText, existing.qrText);
     assert.equal(w.partFlowBack(), true);
     byId('sample').click(); byId('validate').click();
     assert.equal(byId('draft').value, model.SAMPLE);
@@ -172,7 +172,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       resources: 'usable', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
       beforeParse(v) {
         Object.assign(v, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
-        mockDialog(v);
+        mockDialog(v); v.HTMLCanvasElement.prototype.getContext = () => ({fillStyle:'', fillRect(){}, clearRect(){}, drawImage(){}});
         v.TextEncoder = TextEncoder;
         v.Math.random = () => 0; // Always swap an eligible pair.
         v.FileReader = class {
@@ -219,13 +219,12 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       get('manual-qr-apply').click();
       assert.equal(get('manual-qr-dialog').open, false);
       assert.equal(get('edit-qr-text').textContent, raw);
-      const preview = get('edit-preview').querySelector('img');
-      assert.equal(new URL(preview.src).searchParams.get('text'), raw);
-      assert.equal(get('save-code').disabled, true);
-      preview.dispatchEvent(new current.Event('load'));
+      const preview = get('edit-preview').querySelector('canvas');
+      assert.equal(preview.dataset.qrText, raw);
+      assert.equal(get('save-code').disabled, false);
       get('save-code').click(); await until(() => doc.querySelector('[data-code="MANUAL-DEMO"]'));
       openLegacy();
-      assert.equal(get('edit-preview').querySelector('img').src, 'blob:test-fixture');
+      await until(() => get('edit-preview').querySelector('img')?.src === 'blob:test-fixture');
       get('pick-image').click(); // Cancelled system picker.
       assert.equal(get('edit-preview').querySelector('img').src, 'blob:test-fixture');
       get('reuse-image').click(); // Decode fails.
@@ -235,19 +234,18 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       qrResult = example;
       get('reuse-image').click();
       await until(() => get('edit-qr-text').textContent === example);
-      assert.equal(get('save-code').disabled, true);
-      get('edit-preview').querySelector('img').dispatchEvent(new current.Event('error'));
-      assert.equal(get('save-code').disabled, true, 'an unrenderable preview must not replace a legacy image');
+      assert.equal(get('edit-preview').querySelector('canvas').dataset.qrText, example);
+      assert.equal(get('save-code').disabled, false);
       get('edit-close').click(); // Previewing a new QR does not alter the legacy record.
       openLegacy();
-      assert.equal(get('edit-preview').querySelector('img').src, 'blob:test-fixture');
+      await until(() => get('edit-preview').querySelector('img')?.src === 'blob:test-fixture');
       get('edit-close').click();
       go('settings'); get('export').click();
       await until(() => exportText.endsWith(']}'));
       assert.match(JSON.parse(exportText).catalog.find(i => i.code === 'DEMO').image, /^data:image\/png;base64,/);
       go('library'); openLegacy(); get('reuse-image').click();
       await until(() => get('edit-qr-text').textContent === example);
-      get('edit-preview').querySelector('img').dispatchEvent(new current.Event('load'));
+      assert.equal(get('edit-preview').querySelector('canvas').dataset.qrText, example);
       get('save-code').click(); await until(() => !get('edit-dialog').open);
       go('settings'); get('export').click(); await until(() => exportText.endsWith(']}'));
       const backup = JSON.parse(exportText);
@@ -261,8 +259,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       const writeDraft = text => { get('draft').value = text; get('draft').dispatchEvent(new current.Event('input')); };
       const savedJob = () => JSON.parse(current.localStorage.getItem('partflow-job'));
       const savedProgress = () => { const {text, cursor} = savedJob(); return {text, cursor}; };
-      const scanQr = () => get('scan-content').querySelector('img');
-      const scanText = () => new URL(scanQr().src).searchParams.get('text');
+      const scanText = () => get('scan-content').querySelector('canvas[data-qr-text]')?.dataset.qrText;
       const serial = s => example.replace('000001#V', `${s}#V`);
       writeDraft(list); get('validate').click();
       await until(() => get('active-job').textContent.includes('已配齐'));
@@ -274,10 +271,8 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       await until(() => !get('page-scan').hidden);
       assert.deepEqual(displayState, [true, true]);
       assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '1');
-      assert.equal(get('advance').disabled, true);
-      const qr = get('scan-content').querySelector('img');
-      assert.equal(new URL(qr.src).searchParams.get('text'), example);
-      qr.dispatchEvent(new fresh.window.Event('load'));
+      assert.equal(get('advance').disabled, false, 'synchronous canvas QR is ready immediately');
+      assert.equal(scanText(), example);
       get('advance').click();
       assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '2');
       assert.equal(scanText(), serial('000003'));
@@ -300,7 +295,6 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       assert.deepEqual(savedProgress(), {text: list, cursor: 1}, 'cancel retains unfinished progress');
       get('queue-resume').click();
       assert.equal(scanText(), serial('000003'), 'reopening the same slot preserves its assigned QR');
-      scanQr().dispatchEvent(new current.Event('load'));
       await new Promise(resolve => setTimeout(resolve, 400));
       get('advance').click();
       assert.deepEqual(savedProgress(), {text: list, cursor: 2});
@@ -328,10 +322,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       go('queue'); clickText(get('active-job'), '开始扫码');
       assert.equal(scanText(), serial('000002'), 'a new list continues the previous batch without skipping the swapped number');
       assert.deepEqual(displayState, [true, false], 'opting out still enters scan mode');
-      scanQr().dispatchEvent(new current.Event('error'));
-      assert.deepEqual(displayState, [false, false], 'an unreadable code releases the display override');
       current.partFlowBack(); clickText(get('active-job'), '开始扫码');
-      scanQr().dispatchEvent(new current.Event('load'));
       await new Promise(resolve => setTimeout(resolve, 400)); get('advance').click();
       assert.equal(savedJob().cursor, 1);
       current.partFlowBack(); go('library'); openLegacy();
@@ -344,17 +335,15 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       get('manual-qr').click(); assert.equal(qrInput.value, serial('000002'));
       typeQr(newDateQr); get('manual-qr-apply').click();
       assert.equal(get('edit-qr-text').textContent, newDateQr);
-      get('edit-preview').querySelector('img').dispatchEvent(new current.Event('load'));
+      assert.equal(get('edit-preview').querySelector('canvas').dataset.qrText, newDateQr);
       get('save-code').click(); await until(() => !get('edit-dialog').open);
       assert.equal(savedJob().cursor, 1, 'a new date for the same part and vendor retains progress');
       go('queue'); get('queue-resume').click();
       assert.equal(scanText(), newDateQr, 'the pending slot starts at the new date and source serial');
       get('undo').click(); get('confirm-dialog').close('ok');
       await until(() => scanText() === serial('000002'));
-      scanQr().dispatchEvent(new current.Event('load'));
       await new Promise(resolve => setTimeout(resolve, 400)); get('advance').click();
       assert.equal(scanText(), newDateQr);
-      scanQr().dispatchEvent(new current.Event('load'));
       await new Promise(resolve => setTimeout(resolve, 400)); get('advance').click();
       clickText(get('scan-content'), '录入下一单');
       writeDraft(list); get('validate').click();
@@ -377,7 +366,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
       get('batch-clear').click(); assert.match(get('confirm-title').textContent, /清空整个料号库/);
       get('confirm-dialog').close('ok'); await until(() => doc.querySelectorAll('.catalog-row').length === 0);
       const emptyDb = await new Promise((resolve, reject) => {
-        const req = idb.open('partflow-local', 4); req.onsuccess = () => resolve(req.result); req.onerror = reject;
+        const req = idb.open('partflow-local', 5); req.onsuccess = () => resolve(req.result); req.onerror = reject;
       });
       await new Promise((resolve, reject) => {
         const req = emptyDb.transaction('catalog', 'readonly').objectStore('catalog').count();
@@ -415,7 +404,7 @@ test('batch and manual production-date updates keep every other label field', as
     beforeParse(w) {
       Object.assign(w, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
       w.PartFlowAndroid = {copy() {}, paste: () => '', setDark() {}, scanMode() {}};
-      mockDialog(w);
+      mockDialog(w); w.HTMLCanvasElement.prototype.getContext = () => ({fillStyle:'', fillRect(){}, clearRect(){}, drawImage(){}});
       w.URL.createObjectURL = () => 'blob:test-fixture'; w.URL.revokeObjectURL = () => {};
     }
   });
@@ -424,7 +413,7 @@ test('batch and manual production-date updates keep every other label field', as
   const nav = id => d.querySelector(`.nav-btn[data-page="${id}"]`).click();
   const rows = () => [...d.querySelectorAll('.catalog-row')];
   const dbEntry = code => new Promise((resolve, reject) => {
-    const req = idb.open('partflow-local', 4);
+    const req = idb.open('partflow-local', 5);
     req.onsuccess = () => {
       const get = req.result.transaction('catalog', 'readonly').objectStore('catalog').get(code);
       get.onsuccess = () => { req.result.close(); resolve(get.result); };
@@ -481,7 +470,6 @@ test('batch and manual production-date updates keep every other label field', as
     byId('date-apply').click();
     await until(() => !byId('date-dialog').open);
     assert.equal(byId('edit-qr-text').textContent, w.SortQR.withQrDate(oldText, iso));
-    byId('edit-preview').querySelector('img')?.dispatchEvent(new w.Event('load'));
     byId('save-code').click();
     await until(() => !byId('edit-dialog').open);
     assert.equal((await dbEntry('9493G79')).qrText, w.SortQR.withQrDate(oldText, iso));
@@ -514,7 +502,7 @@ test('scan locator sheet jumps forward with consent, backward without, and valid
       beforeParse(w) {
         Object.assign(w, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
         w.PartFlowAndroid = {copy() {}, paste: () => '', setDark() {}, scanMode() {}};
-        mockDialog(w);
+        mockDialog(w); w.HTMLCanvasElement.prototype.getContext = () => ({fillStyle:'', fillRect(){}, clearRect(){}, drawImage(){}});
         w.URL.createObjectURL = () => 'blob:test-fixture'; w.URL.revokeObjectURL = () => {};
       }
     });
@@ -529,10 +517,9 @@ test('scan locator sheet jumps forward with consent, backward without, and valid
     clickText(get('active-job'), '开始扫码');
     get('confirm-dialog').close('ok');
     await until(() => !get('page-scan').hidden);
-    const scanQr = () => get('scan-content').querySelector('img');
+    assert.ok(get('scan-content').querySelector('canvas[data-qr-text]')?.dataset.qrText);
     assert.equal(get('scan-content').querySelector('.scan-progress').max, 12);
     assert.ok(get('scan-content').querySelector('.jump-open'), 'scan page exposes the locator');
-    scanQr().dispatchEvent(new w.Event('load'));
     get('advance').click();
     assert.equal(get('scan-content').querySelector('.scan-slot').textContent, '2');
 
@@ -630,7 +617,7 @@ test('appearance settings apply instantly, persist, and survive a restart', asyn
         Object.assign(w, {indexedDB: idb, scrollTo() {}, matchMedia: () => ({matches: false, addEventListener() {}})});
         if (stored) w.localStorage.setItem('partflow-preferences', JSON.stringify(stored));
         w.PartFlowAndroid = {copy() {}, paste: () => '', setDark(...args) { screen.push(args); }, scanMode() {}};
-        mockDialog(w);
+        mockDialog(w); w.HTMLCanvasElement.prototype.getContext = () => ({fillStyle:'', fillRect(){}, clearRect(){}, drawImage(){}});
         w.URL.createObjectURL = () => 'blob:test-fixture'; w.URL.revokeObjectURL = () => {};
       }
     });

@@ -108,16 +108,16 @@
     {
       "name": "transform frame budget < 8ms",
       "pass": true,
-      "detail": "max 0.100ms avg 0.012ms"
+      "detail": "max 0.100ms avg 0.017ms"
     },
     {
       "name": "reduced motion switches instantly",
       "pass": true,
-      "detail": "{\"state\":\"idle\",\"active\":3,\"target\":3,\"width\":388,\"offset\":0}"
+      "detail": "{\"state\":\"idle\",\"active\":3,\"target\":3,\"width\":384,\"offset\":0}"
     }
   ],
   "frames": {
     "max": 0.10000000894069672,
-    "avg": 0.011666666716337204
+    "avg": 0.016666666666666666
   }
 }

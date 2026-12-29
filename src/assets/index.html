@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light" data-palette="olive" data-textsize="standard" data-density="comfortable">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#F3F7EE" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0A0E07" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F3F5EF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#090B06" media="(prefers-color-scheme: dark)">
   <meta name="description" content="顺码：料车排序单的离线扫码台。粘贴清单、配齐二维码、按地址逐件确认，数据只留在本机。">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -20,16 +20,19 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-180.png">
   <link rel="manifest" href="manifest.webmanifest">
   <script src="theme.js"></script>
+  <link rel="preload" as="font" type="font/woff2" href="fonts/geist-400_700.woff2" crossorigin>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
   <script src="tokens.js"></script>
   <script src="nav.js"></script>
   <script src="model.js" defer></script>
+  <script src="qr.js" defer></script>
+  <script src="engine.js" defer></script>
   <script src="app.js" defer></script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"顺码","applicationCategory":"BusinessApplication","operatingSystem":"Android 13+","offers":{"@type":"Offer","price":"0"},"description":"料车排序单的离线扫码台"}</script>
   <title>顺码 · 料车扫码助手</title>
 </head>
-<body>
+<body data-current-page="queue">
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-queue" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
     <symbol id="i-library" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.35"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.35"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.35"/><path d="M14 15h6m-3-3v6m-3 2h6"/></symbol>
@@ -53,121 +56,145 @@
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></symbol>
     <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17h1.3a1.9 1.9 0 0 0 1.5-3.1 1.9 1.9 0 0 1 1.5-3.1h1.9a2.3 2.3 0 0 0 2.3-2.3A8.5 8.5 0 0 0 12 3.5Z"/><circle cx="8.2" cy="9.2" r="1.1"/><circle cx="12" cy="7.3" r="1.1"/><circle cx="15.6" cy="9.2" r="1.1"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.4 3 8 7 9.5 4-1.5 7-5.1 7-9.5V6l-7-3Z"/><path d="m9 12 2.2 2.2L15 10.5"/></symbol>
   </svg>
   <a class="skip" href="#main">跳到主要内容</a>
   <div class="app-shell">
     <header class="topbar" id="topbar">
-      <div class="brand"><img src="icons/favicon.svg" alt="" width="36" height="36"><div><span class="brand-name">顺码</span><span class="brand-caption">料车扫码助手</span></div></div>
-      <nav class="breadcrumb" aria-label="当前位置"><span>顺码</span><span aria-hidden="true">/</span><strong id="breadcrumb-current">清单</strong></nav>
-      <span class="offline"><span></span>离线</span>
+      <div class="brand">
+        <img src="icons/favicon.svg" alt="" width="28" height="28">
+        <span class="brand-name">顺码</span>
+      </div>
+      <nav class="breadcrumb" aria-label="当前位置"><span class="crumb-num" id="breadcrumb-num">01</span><span class="crumb-sep" aria-hidden="true">/</span><strong id="breadcrumb-current">清单</strong></nav>
+      <span class="offline" title="不联网，数据只存本机"><span class="dot" aria-hidden="true"></span>离线</span>
     </header>
     <main id="main" tabindex="-1">
-      <section id="page-queue" class="page" aria-labelledby="queue-title">
-        <header class="queue-header">
-          <div><h1 id="queue-title" tabindex="-1">清单工作台</h1><p>录入清单，配齐二维码，再按地址扫码。</p></div>
-          <button class="btn outline" id="queue-resume" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg>继续扫码</button>
-        </header>
-        <div class="queue-layout">
-          <div class="queue-input">
-            <section class="card composer" aria-labelledby="draft-title">
-              <div class="field-heading"><h2><label id="draft-title" for="draft">清单文本</label></h2><button class="btn text" id="clear-draft" type="button" aria-label="清空清单文本" disabled>清空</button></div>
-              <textarea id="draft" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="draft-help" placeholder="SORTQR/1&#10;RANGE 1-48&#10;料号 | 数量 | 料车地址"></textarea>
-              <p class="hint" id="draft-help">可直接编辑，或粘贴 AI 返回的整段清单。</p>
-              <div class="composer-actions" role="group" aria-label="清单操作"><button type="button" class="btn tonal" id="paste"><svg class="icon" aria-hidden="true"><use href="#i-paste"/></svg><span id="paste-label">粘贴清单</span></button><button type="button" class="btn primary" id="validate"><span id="validate-label">校验清单</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
-              <div class="draft-tools">
-                <div id="draft-recovery" class="draft-recovery" hidden><p id="draft-change" class="hint"></p><button class="btn text" id="undo-draft" type="button" aria-label="撤销清单文本更改">撤销</button></div>
-                <button class="btn text" id="sample" type="button">载入样例</button>
-              </div>
-              <p id="draft-status" class="sr-only" role="status"></p>
-            </section>
-            <section id="job-errors" class="card error-panel" aria-labelledby="job-errors-title" tabindex="-1" hidden></section>
-          </div>
-          <div id="active-job" hidden></div>
-        </div>
-      </section>
-      <section id="page-library" class="page" aria-labelledby="library-title" hidden>
-        <header class="subhero library-hero">
-          <div class="subhero-row"><div><span class="overline">本机资料</span><h1 id="library-title" tabindex="-1">料号库</h1></div><div class="row wrap library-actions" role="group" aria-label="料号库操作"><button class="btn" id="date-all" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>更新日期</button><button class="btn" id="batch-toggle" type="button" aria-expanded="false" aria-controls="batch-tools" disabled>批量管理</button><button class="btn" id="add-code" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新增料号</button></div></div>
-          <p>查找料号和二维码。「模板码」的零件号先占位，清单匹配完整料号后自动更新。</p>
-        </header>
-        <div class="library-tools" role="search" aria-label="查找料号">
-          <div class="search-field"><svg class="icon search-symbol" aria-hidden="true"><use href="#i-search"/></svg><label class="sr-only" for="search">搜索料号、别名或备注</label><input type="search" id="search" placeholder="搜索料号、别名或备注" spellcheck="false" autocapitalize="off" autocomplete="off"><button id="clear-search" class="btn icon-btn text" type="button" aria-label="清除搜索" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
-          <div class="filter-head"><span id="filter-label">按备注筛选</span><span class="hint">可多选</span></div>
-          <div id="catalog-filters" class="catalog-filters" role="group" aria-labelledby="filter-label">
-            <button class="filter-chip" data-scope="" type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>全部</button>
-            <button class="filter-chip" data-scope="雾灯" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>雾灯</button>
-            <button class="filter-chip" data-scope="物产" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>物产</button>
-            <button class="filter-chip" data-scope="乔路铭" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>乔路铭</button>
-          </div>
-        </div>
-        <section id="batch-tools" class="card batch-tools" aria-labelledby="batch-title" hidden>
-          <header><h2 id="batch-title">批量管理</h2><p id="batch-count" class="badge badge-ok" role="status" aria-atomic="true"></p></header>
-          <p class="hint">勾选条目后可批量更新生产日期或删除。搜索或换筛选条件不会清除已选条目。</p>
-          <div class="row wrap batch-actions" role="group" aria-label="选中条目"><button class="btn tonal" id="batch-select-visible" type="button">全选当前结果</button><button class="btn text" id="batch-unselect" type="button">取消全选</button><button class="btn tonal" id="batch-dates" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>更新所选日期</button><button class="btn danger" id="batch-delete" type="button">删除所选</button></div>
-          <div class="row wrap batch-actions" role="group" aria-label="整个料号库"><button class="btn tonal" id="batch-add" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>批量添加或补码</button><button class="btn outline" id="batch-restore" type="button">恢复内置数据</button><button class="btn danger" id="batch-clear" type="button">清空料号库</button></div>
-        </section>
-        <p id="catalog-count" class="catalog-count" role="status" aria-atomic="true"></p>
-        <div id="catalog" class="catalog"></div>
-      </section>
-      <section id="page-settings" class="page" aria-labelledby="settings-title" hidden>
-        <div class="subhero"><div class="step-tag"><span>03</span> 使用与备份</div><h1 id="settings-title" tabindex="-1">设置</h1><p>外观、提示词、备份与扫码偏好。</p></div>
-        <section class="card info-card theme-card">
-          <div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-palette"/></svg></div>
-          <div>
-            <h2>外观与主题</h2>
-            <p>明暗、主题色和字号立即生效，偏好只保存在本机。</p>
-            <div class="theme-block">
-              <div class="theme-label" id="theme-mode-label">明暗</div>
-              <div class="segmented" role="group" aria-labelledby="theme-mode-label" id="theme-mode">
-                <button type="button" class="seg-btn" data-mode="system" aria-pressed="true">系统</button>
-                <button type="button" class="seg-btn" data-mode="light" aria-pressed="false">浅色</button>
-                <button type="button" class="seg-btn" data-mode="dark" aria-pressed="false">深色</button>
-              </div>
+      <div id="pager-track" class="pager-track">
+        <section id="page-queue" class="page page-queue" aria-labelledby="queue-title">
+          <header class="page-head">
+            <div class="page-head-text">
+              <span class="overline"><span class="overline-num">01</span>清单</span>
+              <h1 id="queue-title" tabindex="-1">清单工作台</h1>
             </div>
-            <fieldset class="theme-block theme-fieldset">
-              <legend class="theme-label">主题色</legend>
-              <div class="palette-row" id="theme-palette">
-                <label class="palette" data-value="olive"><input type="radio" name="theme-palette" value="olive" checked><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>橄榄</span></label>
-                <label class="palette" data-value="mist"><input type="radio" name="theme-palette" value="mist"><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>雾青</span></label>
-                <label class="palette" data-value="indigo"><input type="radio" name="theme-palette" value="indigo"><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>靛蓝</span></label>
-                <label class="palette" data-value="clay"><input type="radio" name="theme-palette" value="clay"><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>陶土</span></label>
-              </div>
-            </fieldset>
-            <div class="theme-block">
-              <div class="theme-label" id="theme-textsize-label">界面字号</div>
-              <div class="segmented" role="group" aria-labelledby="theme-textsize-label" id="theme-textsize">
-                <button type="button" class="seg-btn" data-size="standard" aria-pressed="true">标准</button>
-                <button type="button" class="seg-btn" data-size="large" aria-pressed="false">大</button>
-              </div>
+            <button class="btn tonal" id="queue-resume" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg>继续扫码</button>
+          </header>
+          <div class="queue-layout">
+            <div class="queue-input">
+              <section class="card composer" aria-labelledby="draft-title">
+                <div class="field-heading"><h2><label id="draft-title" for="draft">清单文本</label></h2><button class="btn text sm" id="clear-draft" type="button" aria-label="清空清单文本" disabled>清空</button></div>
+                <textarea id="draft" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="draft-help" placeholder="SORTQR/1&#10;RANGE 1-48&#10;料号 | 数量 | 料车地址"></textarea>
+                <p class="hint" id="draft-help">可直接编辑，或粘贴 AI 返回的整段清单。</p>
+                <div class="composer-actions" role="group" aria-label="清单操作"><button type="button" class="btn tonal" id="paste"><svg class="icon" aria-hidden="true"><use href="#i-paste"/></svg><span id="paste-label">粘贴清单</span></button><button type="button" class="btn primary" id="validate"><span id="validate-label">校验清单</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+                <div class="draft-tools">
+                  <div id="draft-recovery" class="draft-recovery" hidden><p id="draft-change" class="hint"></p><button class="btn text sm" id="undo-draft" type="button" aria-label="撤销清单文本更改">撤销</button></div>
+                  <button class="btn text sm" id="sample" type="button">载入样例</button>
+                </div>
+                <p id="draft-status" class="sr-only" role="status"></p>
+              </section>
+              <section id="job-errors" class="card error-panel" aria-labelledby="job-errors-title" tabindex="-1" hidden></section>
+              <ol class="flow-steps" id="flow-steps" aria-label="使用步骤">
+                <li><span class="flow-num">1</span><span><strong>录入</strong>粘贴排序单文本或载入样例</span></li>
+                <li><span class="flow-num">2</span><span><strong>校验</strong>核对地址与二维码是否配齐</span></li>
+                <li><span class="flow-num">3</span><span><strong>扫码</strong>逐件确认，扫码枪录入后再点已扫</span></li>
+              </ol>
             </div>
-            <div class="theme-block">
-              <div class="theme-label" id="theme-density-label">列表密度</div>
-              <div class="segmented" role="group" aria-labelledby="theme-density-label" id="theme-density">
-                <button type="button" class="seg-btn" data-density="comfortable" aria-pressed="true">舒适</button>
-                <button type="button" class="seg-btn" data-density="compact" aria-pressed="false">紧凑</button>
-              </div>
-            </div>
+            <div id="active-job" hidden></div>
           </div>
         </section>
-        <section class="card info-card"><div class="info-icon tone-coral"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></div><div><h2>AI 转录提示词</h2><p>把提示词和「零件汇总」照片一起发给 AI，要求保留照片中的完整零件号。</p><button id="copy-prompt" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制提示词</button><details><summary>查看提示词</summary><pre id="prompt-text"></pre></details></div></section>
-        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></div><div><h2>料号库备份</h2><p>包含料号、别名、备注、二维码和发号记录（未转换的旧原图也会保留）。不含当前清单与槽位进度，卸载前请导出。</p><div class="row wrap"><button id="export" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>导出备份</button><button id="pick-backup" class="btn outline" type="button"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>导入备份</button></div><input id="backup-file" type="file" accept=".json,application/json" hidden></div></section>
-        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>扫码显示</h2><p id="boost-help">显示二维码时保持屏幕常亮。扫完、退出扫码或切到后台后，会恢复系统亮度。</p><label class="toggle-row" for="boost"><span>扫码时提高屏幕亮度</span><input type="checkbox" id="boost" role="switch" aria-describedby="boost-help" checked></label></div></section>
-        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>二维码序号</h2><p id="auto-serial-help">只对已知格式的雾灯、物产续号：雾灯六位、物产五位；乔路铭和未知供应商保持原样。同日期新箱序号更大时会从新序号继续，旧标签不会让计数回退。若要求记录实物序列号，请扫实物。</p><label class="toggle-row" for="auto-serial"><span>自动编号</span><input type="checkbox" id="auto-serial" role="switch" aria-describedby="auto-serial-help" checked></label></div></section>
-        <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用固定二维码替代。</p></aside>
-        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></div><div><h2>诊断信息</h2><p>仅记录本机运行错误的最近 30 条摘要，不上传。复制到剪贴板可用于排查。</p><button id="copy-diagnostics" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制诊断信息</button></div></section>
-        <p class="version">顺码 2.0.0 <span>／</span> 料号、二维码和清单仅存本机</p>
-      </section>
-      <section id="page-scan" class="page scan-page" aria-labelledby="scan-title" hidden>
-        <header class="scan-bar"><button type="button" class="btn tonal" id="exit-scan"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>清单</button><h1 id="scan-title" tabindex="-1">扫码模式</h1><button type="button" class="btn text" id="undo">回退</button></header>
-        <div id="scan-content"></div>
-        <p id="scan-announcement" class="sr-only" aria-live="polite" aria-atomic="true"></p>
-      </section>
+        <section id="page-scan" class="page page-scan scan-page" aria-labelledby="scan-title" hidden>
+          <header class="scan-bar"><button type="button" class="btn tonal sm" id="exit-scan"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>清单</button><h1 id="scan-title" tabindex="-1">扫码模式</h1><button type="button" class="btn text sm" id="undo">回退</button></header>
+          <div id="scan-content"></div>
+          <p id="scan-announcement" class="sr-only" aria-live="polite" aria-atomic="true"></p>
+        </section>
+        <section id="page-library" class="page page-library" aria-labelledby="library-title" hidden>
+          <header class="page-head library-head">
+            <div class="page-head-text"><span class="overline"><span class="overline-num">03</span>本机资料</span><h1 id="library-title" tabindex="-1">料号库</h1></div>
+            <div class="row wrap library-actions" role="group" aria-label="料号库操作">
+              <button class="btn tonal sm" id="date-all" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>更新日期</button>
+              <button class="btn outline sm" id="batch-toggle" type="button" aria-expanded="false" aria-controls="batch-tools" disabled>批量管理</button>
+              <button class="btn primary sm" id="add-code" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>新增料号</button>
+            </div>
+          </header>
+          <p class="library-lead">查找料号和二维码。「模板码」的零件号先占位，清单匹配完整料号后自动更新。</p>
+          <div class="library-tools" role="search" aria-label="查找料号">
+            <div class="search-field"><svg class="icon search-symbol" aria-hidden="true"><use href="#i-search"/></svg><label class="sr-only" for="search">搜索料号、别名或备注</label><input type="search" id="search" placeholder="搜索料号、别名或备注" spellcheck="false" autocapitalize="off" autocomplete="off"><button id="clear-search" class="btn icon-btn text" type="button" aria-label="清除搜索" hidden><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+            <div id="catalog-filters" class="catalog-filters" role="group" aria-label="按备注筛选，可多选">
+              <button class="filter-chip" data-scope="" type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>全部</button>
+              <button class="filter-chip" data-scope="雾灯" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>雾灯</button>
+              <button class="filter-chip" data-scope="物产" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>物产</button>
+              <button class="filter-chip" data-scope="乔路铭" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>乔路铭</button>
+            </div>
+          </div>
+          <section id="batch-tools" class="card batch-tools" aria-labelledby="batch-title" hidden>
+            <header><h2 id="batch-title">批量管理</h2><p id="batch-count" class="badge badge-ok" role="status" aria-atomic="true"></p></header>
+            <p class="hint">勾选条目后可批量更新生产日期或删除。搜索或换筛选条件不会清除已选条目。</p>
+            <div class="row wrap batch-actions" role="group" aria-label="选中条目"><button class="btn tonal sm" id="batch-select-visible" type="button">全选当前结果</button><button class="btn text sm" id="batch-unselect" type="button">取消全选</button><button class="btn tonal sm" id="batch-dates" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>更新所选日期</button><button class="btn danger sm" id="batch-delete" type="button">删除所选</button></div>
+            <div class="row wrap batch-actions" role="group" aria-label="整个料号库"><button class="btn tonal sm" id="batch-add" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>批量添加或补码</button><button class="btn outline sm" id="batch-restore" type="button">恢复内置数据</button><button class="btn danger sm" id="batch-clear" type="button">清空料号库</button></div>
+          </section>
+          <div class="catalog-bar"><p id="catalog-count" class="catalog-count" role="status" aria-atomic="true"></p></div>
+          <div id="catalog" class="catalog"></div>
+        </section>
+        <section id="page-settings" class="page page-settings" aria-labelledby="settings-title" hidden>
+          <header class="page-head"><div class="page-head-text"><span class="overline"><span class="overline-num">04</span>使用与备份</span><h1 id="settings-title" tabindex="-1">设置</h1></div></header>
+          <p class="library-lead">外观、提示词、备份与扫码偏好。所有偏好只保存在本机。</p>
+          <section class="card info-card theme-card">
+            <div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-palette"/></svg></div>
+            <div class="info-body">
+              <h2>外观与主题</h2>
+              <p>明暗、主题色、字号与列表密度立即生效。</p>
+              <div class="theme-block">
+                <div class="theme-label" id="theme-mode-label">明暗</div>
+                <div class="segmented" role="group" aria-labelledby="theme-mode-label" id="theme-mode">
+                  <button type="button" class="seg-btn" data-mode="system" aria-pressed="true">系统</button>
+                  <button type="button" class="seg-btn" data-mode="light" aria-pressed="false">浅色</button>
+                  <button type="button" class="seg-btn" data-mode="dark" aria-pressed="false">深色</button>
+                </div>
+              </div>
+              <fieldset class="theme-block theme-fieldset">
+                <legend class="theme-label">主题色</legend>
+                <div class="palette-row" id="theme-palette">
+                  <label class="palette" data-value="olive"><input type="radio" name="theme-palette" value="olive" checked><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>橄榄</span></label>
+                  <label class="palette" data-value="mist"><input type="radio" name="theme-palette" value="mist"><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>雾青</span></label>
+                  <label class="palette" data-value="indigo"><input type="radio" name="theme-palette" value="indigo"><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>靛蓝</span></label>
+                  <label class="palette" data-value="clay"><input type="radio" name="theme-palette" value="clay"><span class="palette-swatch" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><span>陶土</span></label>
+                </div>
+              </fieldset>
+              <div class="theme-grid">
+                <div class="theme-block">
+                  <div class="theme-label" id="theme-textsize-label">界面字号</div>
+                  <div class="segmented" role="group" aria-labelledby="theme-textsize-label" id="theme-textsize">
+                    <button type="button" class="seg-btn" data-size="standard" aria-pressed="true">标准</button>
+                    <button type="button" class="seg-btn" data-size="large" aria-pressed="false">大</button>
+                  </div>
+                </div>
+                <div class="theme-block">
+                  <div class="theme-label" id="theme-density-label">列表密度</div>
+                  <div class="segmented" role="group" aria-labelledby="theme-density-label" id="theme-density">
+                    <button type="button" class="seg-btn" data-density="comfortable" aria-pressed="true">舒适</button>
+                    <button type="button" class="seg-btn" data-density="compact" aria-pressed="false">紧凑</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="card info-card"><div class="info-icon tone-coral"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></div><div class="info-body"><h2>AI 转录提示词</h2><p>把提示词和「零件汇总」照片一起发给 AI，要求保留照片中的完整零件号。</p><button id="copy-prompt" class="btn tonal sm" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制提示词</button><details><summary>查看提示词</summary><pre id="prompt-text"></pre></details></div></section>
+          <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></div><div class="info-body"><h2>料号库备份</h2><p>包含料号、别名、备注、二维码和发号记录（未转换的旧原图也会保留）。不含当前清单与槽位进度，卸载前请导出。</p><div class="row wrap"><button id="export" class="btn tonal sm" type="button"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>导出备份</button><button id="pick-backup" class="btn outline sm" type="button"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>导入备份</button></div><input id="backup-file" type="file" accept=".json,application/json" hidden></div></section>
+          <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div class="info-body"><h2>扫码显示</h2><p id="boost-help">显示二维码时保持屏幕常亮。扫完、退出扫码或切到后台后，会恢复系统亮度。</p><label class="toggle-row" for="boost"><span>扫码时提高屏幕亮度</span><input type="checkbox" id="boost" role="switch" aria-describedby="boost-help" checked></label></div></section>
+          <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div class="info-body"><h2>二维码序号</h2><p id="auto-serial-help">只对已知格式的雾灯、物产续号：雾灯六位、物产五位；乔路铭和未知供应商保持原样。同日期新箱序号更大时会从新序号继续，旧标签不会让计数回退。若要求记录实物序列号，请扫实物。</p><label class="toggle-row" for="auto-serial"><span>自动编号</span><input type="checkbox" id="auto-serial" role="switch" aria-describedby="auto-serial-help" checked></label></div></section>
+          <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用固定二维码替代。</p></aside>
+          <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></div><div class="info-body"><h2>诊断信息</h2><p>仅记录本机运行错误的最近 30 条摘要，不上传。复制到剪贴板可用于排查。</p><button id="copy-diagnostics" class="btn tonal sm" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制诊断信息</button></div></section>
+          <p class="version"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>顺码 3.0.0 <span class="ver-sep">·</span> 料号、二维码和清单仅存本机</p>
+        </section>
+      </div>
     </main>
     <nav class="dock" id="dock" aria-label="主导航">
       <button class="nav-btn" type="button" data-page="queue" aria-current="page"><span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-queue"/></svg></span><span>清单</span></button>
       <button class="nav-btn" type="button" data-page="scan"><span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></span><span>扫码</span></button>
       <button class="nav-btn" type="button" data-page="library"><span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></span><span>料号库</span></button>
       <button class="nav-btn" type="button" data-page="settings"><span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></span><span>设置</span></button>
+      <span class="nav-indicator" aria-hidden="true"></span>
     </nav>
   </div>
   <div id="notice" class="notice" role="status" aria-atomic="true"></div>
@@ -181,12 +208,12 @@
         <h3 id="edit-qr-heading">设置二维码</h3>
         <p class="hint">标签太小、照片识别不到？可直接输入二维码原文。</p>
         <div class="row wrap qr-actions">
-          <button class="btn tonal" id="manual-qr" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>手动输入原文</button>
-          <button class="btn tonal" id="edit-date" type="button" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>修改生产日期</button>
-          <button class="btn outline" id="pick-image" type="button"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>从照片识别</button>
+          <button class="btn tonal sm" id="manual-qr" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg>手动输入原文</button>
+          <button class="btn tonal sm" id="edit-date" type="button" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-calendar"/></svg>修改生产日期</button>
+          <button class="btn outline sm" id="pick-image" type="button"><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg>从照片识别</button>
         </div>
         <p class="hint" id="edit-date-hint" hidden></p>
-        <button class="btn text full" id="reuse-image" type="button" hidden>识别已存原图</button>
+        <button class="btn text sm full" id="reuse-image" type="button" hidden>识别已存原图</button>
         <p class="hint" id="edit-template-note" hidden>这是根据示例生成的模板码，零件号暂用占位。清单中出现完整料号并匹配后会自动替换。</p>
         <p class="hint" id="edit-legacy-note" hidden>旧原图可继续扫码，核对新码并保存后才会替换。</p>
         <p class="hint" id="edit-qr-status" role="status"></p>
@@ -200,12 +227,12 @@
   <dialog id="manual-qr-dialog" aria-labelledby="manual-qr-title">
     <form class="sheet" id="manual-qr-form" novalidate>
       <div class="sheet-grip" aria-hidden="true"></div>
-      <header class="sheet-header"><h2 id="manual-qr-title">手动输入二维码</h2></header>
+      <header class="sheet-header"><div><div class="overline">原始文本</div><h2 id="manual-qr-title">手动输入二维码</h2></div><button class="btn icon-btn tonal" type="button" id="manual-qr-close" aria-label="关闭手动输入"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <label for="manual-qr-text">二维码原文</label>
       <textarea id="manual-qr-text" rows="3" required autofocus spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" aria-describedby="manual-qr-help"></textarea>
       <p class="hint" id="manual-qr-help">可键入或粘贴完整原文。请核对大小写、空格和 # 等符号。</p>
       <p class="form-error" id="manual-qr-error" role="alert" hidden></p>
-      <button class="btn outline" type="button" id="manual-qr-paste"><svg class="icon" aria-hidden="true"><use href="#i-paste"/></svg>粘贴原文</button>
+      <button class="btn outline sm" type="button" id="manual-qr-paste"><svg class="icon" aria-hidden="true"><use href="#i-paste"/></svg>粘贴原文</button>
       <div class="row sheet-actions">
         <button class="btn text" type="button" id="manual-qr-cancel">取消</button>
         <button class="btn primary" type="submit" id="manual-qr-apply">生成预览</button>
@@ -225,7 +252,7 @@
   <dialog id="batch-dialog" aria-labelledby="batch-add-title">
     <form class="sheet" id="batch-form">
       <div class="sheet-grip" aria-hidden="true"></div>
-      <header class="sheet-header"><h2 id="batch-add-title">批量添加或补码</h2></header>
+      <header class="sheet-header"><div><div class="overline">批量录入</div><h2 id="batch-add-title">批量添加或补码</h2></div><button class="btn icon-btn tonal" type="button" id="batch-close" aria-label="关闭批量录入"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <label for="batch-text">料号或二维码原文</label>
       <p class="hint" id="batch-help">每行一条：单独的料号、可匹配现有料号的标签原文，或「料号 | 备注 | 二维码原文」。未填写的列不会替换现有内容。</p>
       <textarea id="batch-text" rows="6" maxlength="256000" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="batch-help" placeholder="料号 | 备注 | 二维码原文"></textarea>
@@ -301,8 +328,10 @@
     </div>
   </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
-    <form class="sheet confirm-sheet" method="dialog"><div class="sheet-grip" aria-hidden="true"></div><h2 id="confirm-title"></h2><p id="confirm-message"></p><div class="row confirm-actions"><button class="btn tonal" value="cancel" autofocus>取消</button><button class="btn primary" value="ok" id="confirm-ok">确认</button></div></form>
+    <form class="sheet confirm-sheet" method="dialog"><div class="sheet-grip" aria-hidden="true"></div><div class="overline">请确认</div><h2 id="confirm-title"></h2><p id="confirm-message"></p><div class="row confirm-actions"><button class="btn tonal" value="cancel" autofocus>取消</button><button class="btn primary" value="ok" id="confirm-ok">确认</button></div></form>
   </dialog>
+  <template id="tpl-section"><header class="catalog-section-head"><h2></h2><span class="badge"></span></header></template>
+  <template id="tpl-row"><span class="catalog-thumb" aria-hidden="true"><canvas width="88" height="88"></canvas><img alt="" hidden><svg class="icon" aria-hidden="true"><use href="#i-image"/></svg></span><span class="catalog-text"><span class="catalog-top"><strong class="mono catalog-code"></strong><span class="catalog-side" hidden></span></span><span class="catalog-meta-line tiny"><span class="catalog-detail" hidden></span><span class="catalog-date date-meta" hidden></span></span></span><span class="badge catalog-badge"></span><input class="batch-check" type="checkbox" hidden></template>
   <noscript><p>顺码需要 JavaScript 才能在本机处理清单和图片。</p></noscript>
 </body>
 </html>

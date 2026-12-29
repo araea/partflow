@@ -10,6 +10,9 @@ import android.graphics.ImageDecoder;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
@@ -27,7 +30,6 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import com.google.zxing.RGBLuminanceSource;
-import com.google.zxing.WriterException;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -49,34 +51,17 @@ public final class MainActivity extends Activity {
     private static final int MAX_LEGACY_BASE64 = ((8 * 1024 * 1024 + 2) / 3) * 4;
     private static final Map<String, String> RESPONSE_HEADERS = Map.of(
         "X-Content-Type-Options", "nosniff", "Cache-Control", "no-store", "Referrer-Policy", "no-referrer");
-    private static final Map<String, String> ASSETS = Map.ofEntries(
-        Map.entry("/index.html", "text/html"),
-        Map.entry("/offline.html", "text/html"),
-        Map.entry("/style.css", "text/css"),
-        Map.entry("/tokens.css", "text/css"),
-        Map.entry("/model.js", "text/javascript"),
-        Map.entry("/app.js", "text/javascript"),
-        Map.entry("/theme.js", "text/javascript"),
-        Map.entry("/tokens.js", "text/javascript"),
-        Map.entry("/nav.js", "text/javascript"),
-        Map.entry("/sw.js", "text/javascript"),
-        Map.entry("/manifest.webmanifest", "application/manifest+json"),
-        Map.entry("/mark.svg", "image/svg+xml"),
-        Map.entry("/icons/favicon.svg", "image/svg+xml"),
-        Map.entry("/icons/icon.svg", "image/svg+xml"),
-        Map.entry("/icons/icon-maskable.svg", "image/svg+xml"),
-        Map.entry("/icons/icon-monochrome.svg", "image/svg+xml"),
-        Map.entry("/icons/icon-16.png", "image/png"),
-        Map.entry("/icons/icon-32.png", "image/png"),
-        Map.entry("/icons/icon-48.png", "image/png"),
-        Map.entry("/icons/icon-72.png", "image/png"),
-        Map.entry("/icons/apple-touch-180.png", "image/png"),
-        Map.entry("/icons/icon-192.png", "image/png"),
-        Map.entry("/icons/icon-512.png", "image/png"),
-        Map.entry("/icons/icon-1024.png", "image/png"),
-        Map.entry("/icons/maskable-192.png", "image/png"),
-        Map.entry("/icons/maskable-512.png", "image/png"),
-        Map.entry("/icons/monochrome-512.png", "image/png"));
+    // Every file shipped in assets/ is served by extension; new assets need no Java change.
+    private static final Map<String, String> MIME = Map.ofEntries(
+        Map.entry("html", "text/html"),
+        Map.entry("css", "text/css"),
+        Map.entry("js", "text/javascript"),
+        Map.entry("json", "application/json"),
+        Map.entry("webmanifest", "application/manifest+json"),
+        Map.entry("svg", "image/svg+xml"),
+        Map.entry("png", "image/png"),
+        Map.entry("woff2", "font/woff2"),
+        Map.entry("txt", "text/plain"));
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> picker;
@@ -102,6 +87,7 @@ public final class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true); // For files explicitly selected in the system picker.
         s.setGeolocationEnabled(false);
@@ -109,6 +95,8 @@ public final class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setAlgorithmicDarkeningAllowed(false);
+        // The UI ships its own 标准/大 text scale; keep WebView text zoom neutral so layouts stay exact.
+        s.setTextZoom(100);
         // Local assets are served from the APK; never let an old WebView cache mask an app update.
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setUseWideViewPort(true);
@@ -123,17 +111,16 @@ public final class MainActivity extends Activity {
                 if ("https".equals(uri.getScheme()) && "partflow.invalid".equals(uri.getEncodedAuthority())
                     && path != null && "GET".equals(request.getMethod())) {
                     try {
-                        if ("/qr.svg".equals(path) && uri.getEncodedQuery() != null && uri.getEncodedQuery().length() <= 3 * QrCode.MAX_TEXT_BYTES + 5) {
-                            byte[] svg = QrCode.svg(uri.getQueryParameter("text")).getBytes(StandardCharsets.UTF_8);
-                            // Content-addressed by text: safe to cache in WebView memory, avoids repeated SVG decode.
-                            Map<String, String> qrHeaders = Map.of(
-                                "X-Content-Type-Options", "nosniff", "Cache-Control", "public, max-age=86400, immutable",
-                                "Referrer-Policy", "no-referrer");
-                            return new WebResourceResponse("image/svg+xml", "UTF-8", 200, "OK", qrHeaders, new ByteArrayInputStream(svg));
+                        if (path.startsWith("/") && !path.contains("..") && path.indexOf('\0') < 0) {
+                            String rel = path.substring(1);
+                            String mime = mimeOf(rel);
+                            if (mime != null) {
+                                byte[] bytes = getAssets().open(rel).readAllBytes();
+                                return new WebResourceResponse(mime, isText(mime) ? "UTF-8" : null, 200, "OK",
+                                    RESPONSE_HEADERS, new ByteArrayInputStream(bytes));
+                            }
                         }
-                        if (ASSETS.containsKey(path)) return new WebResourceResponse(ASSETS.get(path), "UTF-8", 200, "OK",
-                            RESPONSE_HEADERS, getAssets().open(path.substring(1)));
-                    } catch (IOException | WriterException ignored) {}
+                    } catch (IOException ignored) {}
                 }
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
                     Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
@@ -163,6 +150,18 @@ public final class MainActivity extends Activity {
         // Drop any cached copy of the previous version's HTML/JS before loading this one.
         web.clearCache(true);
         web.loadUrl(HOME);
+    }
+
+    private static String mimeOf(String path) {
+        int slash = path.lastIndexOf('/');
+        String name = slash >= 0 ? path.substring(slash + 1) : path;
+        if (name.isEmpty() || name.startsWith(".")) return null;
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0) return null;
+        return MIME.get(name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT));
+    }
+    private static boolean isText(String mime) {
+        return mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json") || mime.contains("svg+xml") || mime.contains("manifest");
     }
 
     @Override public void onBackPressed() { routeBack(); }
@@ -265,10 +264,25 @@ public final class MainActivity extends Activity {
         if (web != null) web.evaluateJavascript("window.partFlowNativeMessage?.(" + JSONObject.quote(text) + ")", null);
     }
 
-    private void applyDark(boolean dark) { applyDark(dark, dark ? "#0A0E07" : "#F3F7EE"); }
+    private void vibrate(String kind) {
+        try {
+            var manager = getSystemService(VibratorManager.class);
+            Vibrator vibrator = manager != null ? manager.getDefaultVibrator() : getSystemService(Vibrator.class);
+            if (vibrator == null || !vibrator.hasVibrator()) return;
+            VibrationEffect effect;
+            switch (kind == null ? "" : kind) {
+                case "warn": effect = VibrationEffect.createWaveform(new long[]{0, 28, 44, 28}, -1); break;
+                case "select": effect = VibrationEffect.createOneShot(8, 110); break;
+                default: effect = VibrationEffect.createOneShot(12, 140); break;
+            }
+            vibrator.vibrate(effect);
+        } catch (RuntimeException ignored) {}
+    }
+
+    private void applyDark(boolean dark) { applyDark(dark, dark ? "#090B06" : "#F3F5EF"); }
 
     private void applyDark(boolean dark, String background) {
-        String fallback = dark ? "#0A0E07" : "#F3F7EE";
+        String fallback = dark ? "#090B06" : "#F3F5EF";
         int color;
         try {
             color = Color.parseColor(background != null && background.matches("#[0-9A-Fa-f]{6}") ? background : fallback);
@@ -363,6 +377,7 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void setDark(boolean dark, String background) { runOnUiThread(() -> { if (web != null) applyDark(dark, background); }); }
+        @JavascriptInterface public void haptic(String kind) { runOnUiThread(() -> vibrate(kind)); }
         @JavascriptInterface public void scanMode(boolean on, boolean brighten) {
             runOnUiThread(() -> {
                 if (web == null) return;

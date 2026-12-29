@@ -5,7 +5,7 @@
     "skipLink": true,
     "h1": 1,
     "landmarks": {
-      "header": 11,
+      "header": 12,
       "main": 1,
       "nav": 2,
       "live": 4
@@ -15,7 +15,8 @@
     "smallTargets": [],
     "unlabeled": [],
     "ariaCurrent": "queue",
-    "reducedMotionRule": true
+    "reducedMotionRule": true,
+    "horizontalOverflow": 0
   },
   "focusRing": {
     "outlineWidth": "3px",
@@ -28,8 +29,26 @@
     "outlineWidth": "3px",
     "matches": true
   },
+  "keyboard": "scan",
+  "colors": {
+    "paper": "#F3F5EF",
+    "surface": "#FCFDFB",
+    "ink": "#11140B",
+    "muted": "#4A4F42",
+    "primary": "#475D00",
+    "onPrimary": "#F9FBF7",
+    "bodyColor": "rgb(17, 20, 11)",
+    "bodyBg": "rgb(243, 245, 239)",
+    "hintColor": "rgb(74, 79, 66)",
+    "cardBg": "rgb(252, 253, 251)"
+  },
+  "contrast": {
+    "bodyOnPaper": 16.94,
+    "hintOnSurface": 8.27,
+    "onPrimaryOnPrimary": 7.12
+  },
   "ax": {
-    "nodes": 126,
+    "nodes": 131,
     "hasValidate": true,
     "hasNav": true,
     "sample": [
@@ -58,10 +77,6 @@
         "name": "当前位置"
       },
       {
-        "role": "StaticText",
-        "name": "离线"
-      },
-      {
         "role": "button",
         "name": "清单"
       },
@@ -78,6 +93,10 @@
         "name": "设置"
       },
       {
+        "role": "StaticText",
+        "name": "已到 清单"
+      },
+      {
         "role": "InlineTextBox",
         "name": "跳到主要内容"
       },
@@ -87,10 +106,6 @@
       },
       {
         "role": "StaticText",
-        "name": "顺码"
-      },
-      {
-        "role": "InlineTextBox",
         "name": "离线"
       },
       {
@@ -115,28 +130,81 @@
       },
       {
         "role": "InlineTextBox",
-        "name": "顺码"
+        "name": "已到 清单"
+      },
+      {
+        "role": "StaticText",
+        "name": "01"
       },
       {
         "role": "StaticText",
         "name": "清单"
       },
       {
-        "role": "region",
-        "name": "清单文本"
+        "role": "InlineTextBox",
+        "name": "离线"
       },
       {
-        "role": "InlineTextBox",
-        "name": "清单"
+        "role": "region",
+        "name": "清单文本"
       }
     ]
+  },
+  "large": {
+    "rootFont": "18px",
+    "rowHeight": 63,
+    "minRow": 57.3,
+    "overflow": 0
+  },
+  "domLarge": {
+    "lang": "zh-CN",
+    "title": "顺码 · 料车扫码助手",
+    "skipLink": true,
+    "h1": 1,
+    "landmarks": {
+      "header": 13,
+      "main": 1,
+      "nav": 2,
+      "live": 4
+    },
+    "focusable": 28,
+    "buttons": 27,
+    "smallTargets": [],
+    "unlabeled": [],
+    "ariaCurrent": "library",
+    "reducedMotionRule": true,
+    "horizontalOverflow": 0
+  },
+  "scanA11y": {
+    "progressLabel": "已手动确认 0 / 48 件",
+    "progressMax": 48,
+    "canvasRole": "img",
+    "canvasLabel": "地址 1、料号 9493G79 的二维码、序号 000303",
+    "advanceName": "已扫，下一件",
+    "announcement": "第 1 件，地址 1，料号 9493G79。",
+    "live": "polite"
+  },
+  "forced": {
+    "btnBorderStyle": "solid",
+    "btnBorderWidth": "1px",
+    "cardBorderStyle": "solid",
+    "pseudoContent": "none"
+  },
+  "highContrast": {
+    "border": "#787F6C",
+    "line": "#787F6C"
   },
   "reducedMotionTokens": [
     "0ms",
     "0ms",
     "0ms",
+    "0ms",
+    "0ms",
+    "0ms",
+    "0ms",
     "0ms"
   ],
+  "reducedButtonTransition": "0s",
   "checks": {
     "lang": true,
     "title": true,
@@ -146,9 +214,19 @@
     "targets44": true,
     "labeledInputs": true,
     "ariaCurrent": true,
+    "noOverflow": true,
     "focusRing3px": true,
     "focusVisible": true,
+    "keyboardNav": true,
     "axTree": true,
+    "contrastBody": true,
+    "contrastHint": true,
+    "contrastPrimary": true,
+    "largeTextScale": true,
+    "largeTextNoOverflow": true,
+    "scanSemantics": true,
+    "forcedColors": true,
+    "prefersContrast": true,
     "reducedMotion": true,
     "reducedMotionRule": true
   }

@@ -261,7 +261,10 @@
   }
   const MAX_BACKUP = 64 * 1024 * 1024;
   const codePattern = /^[A-Z0-9][A-Z0-9._/-]{0,63}$/;
-  const codeOf = (s) => s.normalize('NFKC').trim().toUpperCase();
+  // NFKC is only needed when the text contains compatibility characters; ASCII, CJK unified
+  // ideographs and the middle dot are already NFKC-stable, so the common path skips normalize().
+  const NFKC_STABLE = /^[\x20-\x7E\u3400-\u9FFF\u00B7]*$/;
+  const codeOf = (s) => { const t = String(s); return (NFKC_STABLE.test(t) ? t : t.normalize('NFKC')).trim().toUpperCase(); };
   const SAMPLE = `SORTQR/1
 RANGE 1-48
 6608509493G79 | 11 | 1,3,5,11,15,17,31,35,37,41,47

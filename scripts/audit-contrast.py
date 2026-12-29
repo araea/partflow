@@ -11,10 +11,15 @@ CSS = (ROOT / 'src/assets/tokens.css').read_text()
 PAIRS = [
     ('ink', 'paper', 7), ('ink', 'surface', 7), ('ink', 'layer', 7), ('ink', 'layer-2', 7),
     ('muted', 'paper', 4.5), ('muted', 'surface', 4.5), ('muted', 'layer', 4.5),
+    ('subtle', 'paper', 4.5), ('subtle', 'surface', 4.5), ('subtle', 'layer', 4.5),
+    ('primary', 'paper', 4.5), ('primary', 'surface', 4.5), ('primary', 'layer', 4.5),
     ('on-primary', 'primary', 4.5), ('on-tonal', 'tonal', 4.5), ('on-hero', 'hero', 4.5),
-    ('warm-ink', 'warm', 4.5), ('error', 'paper', 4.5), ('error', 'surface', 4.5),
-    ('success', 'surface', 4.5), ('focus', 'paper', 3), ('focus', 'surface', 3),
-    ('focus', 'layer', 3), ('line', 'paper', 3), ('line', 'surface', 3), ('line', 'layer', 3),
+    ('warm-ink', 'warm', 4.5),
+    ('error', 'paper', 4.5), ('error', 'surface', 4.5), ('error', 'layer', 4.5), ('error', 'error-soft', 4.5),
+    ('success', 'paper', 4.5), ('success', 'surface', 4.5), ('success', 'layer', 4.5), ('success', 'success-soft', 4.5),
+    ('info', 'paper', 4.5), ('info', 'surface', 4.5), ('info', 'layer', 4.5), ('info', 'info-soft', 4.5),
+    ('focus', 'paper', 3), ('focus', 'surface', 3), ('focus', 'layer', 3),
+    ('line', 'paper', 3), ('line', 'surface', 3), ('line', 'layer', 3),
 ]
 
 def rgb(value):
