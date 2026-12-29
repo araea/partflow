@@ -1,0 +1,28 @@
+{
+  "id": "./",
+  "name": "顺码 · 料车扫码助手",
+  "short_name": "顺码",
+  "description": "料车排序单的离线扫码台，数据只在本机",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#F3F7EE",
+  "theme_color": "#F3F7EE",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "清单工作台", "short_name": "清单", "url": "./index.html#/queue", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "料号库", "short_name": "料号库", "url": "./index.html#/library", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "扫码模式", "short_name": "扫码", "url": "./index.html#/scan", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

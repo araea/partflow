@@ -10,4 +10,4 @@
 
 直接覆盖安装 `PartFlow.apk`，卸载或清除数据会删除本机库与进度。
 
-[使用说明与边界](docs/guide.md) · [编号与格式](docs/codes.md)
+[使用说明与边界](docs/guide.md) · [编号与格式](docs/codes.md) · [设计纲领](docs/design-system.md) · [组件矩阵](docs/components.md)

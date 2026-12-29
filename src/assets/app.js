@@ -45,11 +45,18 @@
     $('notice').textContent = msg;
     toastTimer = setTimeout(() => { $('notice').textContent = ''; }, 4200);
   }
+  const ERROR_KEY = 'partflow-errors';
+  function logError(kind, detail) {
+    console.error('PartFlow UI', kind, detail);
+    const entries = read(ERROR_KEY, []);
+    const next = [...(Array.isArray(entries) ? entries : []), { t: new Date().toISOString(), kind, detail: String(detail).slice(0, 300) }].slice(-30);
+    try { localStorage.setItem(ERROR_KEY, JSON.stringify(next)); } catch {}
+  }
   window.addEventListener('error', event => {
-    if (event.message) console.error('PartFlow UI error:', event.message, event.filename, event.lineno);
+    if (event.message) logError('error', `${event.message} @ ${event.lineno}`);
   });
   window.addEventListener('unhandledrejection', event => {
-    console.error('PartFlow UI rejection:', event.reason?.stack || event.reason);
+    logError('rejection', event.reason?.stack || event.reason);
   });
   async function copy(text) {
     if (native) { native.copy(text); return true; }
@@ -107,6 +114,7 @@
     });
   }
   let catalog = new Map(), lookup = new Map(), loaded = false, promptText = M.ocrPrompt([]);
+  let searchRows = [], searchKey = new Map(), catalogGrouped = new Map(); // Precomputed keys + grouping; never recomputed during filtering.
   const resolvePart = code => M.resolvePart(code, lookup);
   const templateLinks = items => M.templateLinks(items, lookup);
   async function saveTemplateLinks(links) {
@@ -133,8 +141,24 @@
   }
   function setCatalog(entries) {
     lookup = M.index(entries); catalog = new Map(entries.map(e => [e.code, e]));
+    searchRows = [...catalog.values()].map(entry => {
+      const details = M.vendorDetails(entry.code);
+      return {
+        entry,
+        category: M.catalogCategory(entry.note),
+        key: M.codeOf([entry.code, ...entry.aliases, entry.note, details?.label, details?.variant].join(' '))
+      };
+    });
+    searchKey = new Map(searchRows.map(row => [row.entry.code, row.key]));
+    const byCategory = new Map();
+    for (const row of searchRows) {
+      if (!byCategory.has(row.category)) byCategory.set(row.category, []);
+      byCategory.get(row.category).push(row.entry);
+    }
+    catalogGrouped = new Map([...byCategory].map(([category, entries]) => [category, M.groupCatalog(entries)]));
     promptText = M.ocrPrompt(entries); $('prompt-text').textContent = promptText;
-    render();
+    catalogDirty = true;
+    invalidate('queue', 'library', 'scan');
   }
   let page = 'queue';
   let draftTimer, draftUndo;
@@ -179,8 +203,10 @@
     root.dataset.theme = mode;
     root.dataset.palette = PALETTES.includes(preferences.theme) ? preferences.theme : 'olive';
     root.dataset.textsize = preferences.textSize === 'large' ? 'large' : 'standard';
+    root.dataset.density = preferences.density === 'compact' ? 'compact' : 'comfortable';
     for (const b of $('theme-mode').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === chosen));
     for (const b of $('theme-textsize').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.size === root.dataset.textsize));
+    for (const b of $('theme-density').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.density === root.dataset.density));
     for (const input of $('theme-palette').querySelectorAll('input')) input.checked = input.value === root.dataset.palette;
     native?.setDark(mode === 'dark', getComputedStyle(root).getPropertyValue('--paper').trim().toUpperCase());
   }
@@ -204,6 +230,15 @@
     const option = event.target.closest('input[name="theme-palette"]');
     if (option) updatePreferences({theme: option.value});
   });
+  $('theme-density').addEventListener('click', event => {
+    const option = event.target.closest('button[data-density]');
+    if (option) { updatePreferences({density: option.dataset.density}); catalogDirty = true; invalidate('library'); }
+  });
+  $('copy-diagnostics').onclick = async () => {
+    const entries = read(ERROR_KEY, []);
+    const payload = { app: '顺码', version: '2.0.0', theme: document.documentElement.dataset, errors: entries };
+    tell(await copy(JSON.stringify(payload, null, 2)) ? `已复制诊断信息（${entries.length} 条错误）。` : '无法自动复制诊断信息。');
+  };
   applyTheme();
   function persistJob(nextJob, nextCursor, nextSerials = serials) {
     const record = {text: nextJob.text, cursor: nextCursor};
@@ -244,23 +279,32 @@
     if (document.visibilityState === 'hidden') { if (draftTimer) persistDraft(); }
     else syncDisplay();
   });
-  function go(target, focus = true) {
-    if (target === 'scan' && (!job || !loaded)) return;
-    const changed = page !== target;
-    if (page === 'scan' && target !== page) scanGeneration++;
-    if (page === 'library' && target !== page) { batchMode = false; selectedCodes.clear(); }
-    page = target;
-    const isScan = page === 'scan';
-    document.body.classList.toggle('scanning', isScan);
-    $('topbar').hidden = $('dock').hidden = isScan;
-    for (const key of ['queue', 'library', 'settings', 'scan']) $(`page-${key}`).hidden = key !== page;
-    for (const b of document.querySelectorAll('.nav-btn')) {
-      if (b.dataset.page === page) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-    }
-    render();
-    if (changed) window.scrollTo(0, 0);
-    if (focus && changed) $(`${page}-title`).focus({preventScroll: true});
-  }
+  const nav = window.PartFlowNav.createNav({
+    canEnter: target => target !== 'scan' || Boolean(job && loaded),
+    onBlocked: target => tell(target === 'scan' ? '先校验清单并配齐二维码，再进入扫码。' : '该页面暂不可用。'),
+    onLeave: old => {
+      if (old === 'scan') scanGeneration++;
+      if (old === 'library') { batchMode = false; selectedCodes.clear(); }
+    },
+    onEnter: (target, opts) => {
+      page = target;
+      if (target === 'library' && opts.params) {
+        const q = opts.params.q || '', scope = opts.params.scope || '';
+        if (q !== search.value) { search.value = q; catalogDirty = true; }
+        catalogScopes.clear();
+        if (scope) for (const s of scope.split(',')) if (M.categories.includes(s)) catalogScopes.add(s);
+      }
+      if (target === 'scan' && opts.params?.cursor != null && job) {
+        const next = Math.max(0, Math.min(opts.params.cursor - 1, job.items.length));
+        if (next !== cursor) { cursor = next; persistJob(job, cursor); }
+      }
+    },
+    onRender: target => renderPage(target),
+    libraryQuery: () => search.value.trim(),
+    libraryScope: () => [...catalogScopes].join(',')
+  });
+  const go = (target, focus = true) => nav.go(target, { focus });
+  window.partFlowNavState = () => nav.state();
   document.querySelector('.skip').addEventListener('click', e => { e.preventDefault(); $('main').focus(); });
   for (const b of document.querySelectorAll('.nav-btn')) b.onclick = () => go(b.dataset.page);
   $('exit-scan').onclick = () => go('queue');
@@ -278,8 +322,7 @@
       dialog.close('cancel'); return true;
     }
     if (page === 'library' && batchMode) { toggleBatch(false); return true; }
-    if (page !== 'queue') { go('queue'); return true; }
-    return false;
+    return nav.back();
   };
   window.partFlowNativeMessage = tell;
   const confirmBox = $('confirm-dialog');
@@ -353,7 +396,7 @@
     // Keep any new draft that was already started while the previous list was active.
     if (draft.value === job?.text || draft.value === job?.chainRoot) putDraft('', '已清空上单文本。');
     if (page === 'queue') window.scrollTo(0, 0);
-    go('queue', false);
+    nav.go('queue', { focus: false, restore: false });
     $('paste').focus();
   }
   $('validate').onclick = async () => {
@@ -465,7 +508,7 @@
       try { await saveTemplateLinks(links); }
       catch (err) { await ask('模板码未自动更新', err.message, '知道了'); }
     }
-    renderJob(); go('scan');
+    invalidate('queue', 'library', 'scan'); go('scan');
     tell(`已切换到 ${companion.label}。`);
   }
   function renderJob() {
@@ -586,8 +629,9 @@
     if (days < 0) return `${-days} 天后`;
     return days === 0 ? '今天' : `${days} 天前`;
   }
-  function renderCatalogRow({entry, side}, category) {
-    const b = make(batchMode ? 'label' : 'button', 'catalog-row'); b.dataset.code = entry.code;
+  function fillRow(b, {entry, side}, category) {
+    b.dataset.code = entry.code;
+    b.replaceChildren();
     if (batchMode) {
       const check = make('input', 'batch-check'); check.type = 'checkbox'; check.checked = selectedCodes.has(entry.code);
       check.addEventListener('change', () => {
@@ -614,55 +658,121 @@
     }
     if (!batchMode) b.append(thumb);
     b.append(label, make('span', `badge ${entry.templateQr ? 'badge-template' : ready ? 'badge-ok' : 'badge-warn'}`, entry.templateQr ? '模板码' : entry.qrText ? '已配码' : entry.image ? '原图' : '待配码'));
-    return b;
   }
-  function renderCatalogSection(category, groups, count) {
-    const section = make('section', 'catalog-section');
-    const heading = make('h2', '', category || '其他备注'); heading.id = `catalog-section-${M.categories.indexOf(category) + 1}`;
-    section.setAttribute('aria-labelledby', heading.id);
-    const header = make('header', 'catalog-section-head');
-    header.append(heading, make('span', 'badge', `${count} 条`)); section.append(header);
-    const rows = make('div', 'catalog-grid');
-    let variant;
-    for (const group of groups) {
-      const detail = M.vendorDetails(group.rows[0].entry.code);
-      if (detail && detail.vendor === category && detail.variant !== variant) {
-        variant = detail.variant; rows.append(make('h3', 'catalog-variant', variant));
-      }
-      if (group.rows.length === 2) {
-        const pair = make('div', 'catalog-pair');
-        pair.append(make('h3', 'catalog-pair-title', `${group.family} · 左右配对`), ...group.rows.map(row => renderCatalogRow(row, category)));
-        rows.append(pair);
-      } else rows.append(renderCatalogRow(group.rows[0], category));
+  const rowSig = ({entry, side}, category) => [entry.code, side, category, batchMode, selectedCodes.has(entry.code), hasQr(entry), entry.note, entry.qrText, entry.templateQr, latestQrText(entry)].join('\u0001');
+  // Fixed flat tokens make windowing O(log N) regardless of catalog size.
+  const HEIGHT = { section: 52, variant: 32, row: 56, pair: 140, empty: 180 };
+  const catalogList = $('catalog');
+  const spacer = make('div', '', ''); spacer.id = 'catalog-spacer';
+  const windowEl = make('div', '', ''); windowEl.id = 'catalog-window';
+  catalogList.replaceChildren(spacer, windowEl);
+  const pool = { section: [], variant: [], row: [], pair: [], empty: [] };
+  let catalogTokens = [], catalogOffsets = [0], visibleRange = [-1, -1], activeNodes = new Map();
+  const isJsdom = /jsdom/i.test(navigator.userAgent);
+
+  function makeTokenNode(token) {
+    const type = token.type;
+    let node = pool[type].pop();
+    const fresh = !node;
+    if (!node) {
+      if (type === 'section') {
+        node = make('section', 'catalog-section');
+        node.append(make('header', 'catalog-section-head'));
+        node.firstChild.append(make('h2'), make('span', 'badge'));
+      } else if (type === 'variant') node = make('h3', 'catalog-variant');
+      else if (type === 'row') node = make(batchMode ? 'label' : 'button', 'catalog-row');
+      else if (type === 'pair') {
+        node = make('div', 'catalog-pair');
+        node.append(make('h3', 'catalog-pair-title'), make('button', 'catalog-row'), make('button', 'catalog-row'));
+      } else node = make('div', 'card empty catalog-empty');
     }
-    section.append(rows);
-    return section;
+    node.hidden = false;
+    if (type === 'section') {
+      const [heading, badge] = node.firstChild.children;
+      heading.textContent = token.category || '其他备注';
+      heading.id = `catalog-section-${M.categories.indexOf(token.category) + 1}`;
+      node.setAttribute('aria-labelledby', heading.id);
+      badge.textContent = `${token.count} 条`;
+    } else if (type === 'variant') node.textContent = token.text;
+    else if (type === 'row') {
+      if (node.tagName !== (batchMode ? 'LABEL' : 'BUTTON')) {
+        const replacement = make(batchMode ? 'label' : 'button', 'catalog-row');
+        node.replaceWith(replacement); node = replacement;
+      }
+      fillRow(node, token.row, token.category);
+    } else if (type === 'pair') {
+      node.firstChild.textContent = `${token.family} · 左右配对`;
+      token.rows.forEach((row, i) => fillRow(node.children[i + 1], row, token.category));
+    } else {
+      node.replaceChildren(make('h2', '', token.title), make('p', '', token.message));
+      if (token.reset) node.append(button('重置搜索和筛选', 'tonal', () => {
+        search.value = ''; catalogScopes.clear(); catalogDirty = true; renderCatalog(); scopeButtons[0].focus();
+      }));
+    }
+    node.dataset.tokenSig = token.sig;
+    return { node, fresh };
   }
+
+  function renderCatalogWindow() {
+    const n = catalogTokens.length;
+    if (!n) { windowEl.replaceChildren(); visibleRange = [-1, -1]; return; }
+    const top = isJsdom ? 0 : Math.max(0, -catalogList.getBoundingClientRect().top);
+    const vh = isJsdom ? 100000 : (window.innerHeight || 900);
+    const overscan = 240;
+    const seek = y => {
+      let lo = 0, hi = n;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (catalogOffsets[mid + 1] <= y) lo = mid + 1; else hi = mid; }
+      return lo;
+    };
+    const start = seek(top - overscan);
+    const end = isJsdom ? n : Math.min(n, seek(top + vh + overscan) + 1);
+    if (start === visibleRange[0] && end === visibleRange[1] && !catalogDirty) return;
+    visibleRange = [start, end];
+    const keep = new Set();
+    for (let i = start; i < end; i++) keep.add(i);
+    for (const [i, entry] of activeNodes) {
+      if (!keep.has(i) || entry.sig !== catalogTokens[i].sig) {
+        entry.node.remove();
+        pool[entry.type].push(entry.node);
+        activeNodes.delete(i);
+      }
+    }
+    const frag = document.createDocumentFragment();
+    for (let i = start; i < end; i++) {
+      if (activeNodes.has(i)) continue;
+      const token = catalogTokens[i];
+      const {node, fresh} = makeTokenNode(token);
+      if (fresh || !node.isConnected) frag.append(node);
+      activeNodes.set(i, { node, sig: token.sig, type: token.type });
+    }
+    if (frag.childNodes.length) windowEl.append(frag);
+    // Keep DOM order aligned with token order (pool reuse can append out of order).
+    for (let i = start; i < end; i++) {
+      const node = activeNodes.get(i)?.node;
+      if (node && windowEl.children[i - start] !== node) windowEl.insertBefore(node, windowEl.children[i - start] || null);
+    }
+    windowEl.style.transform = `translate3d(0, ${catalogOffsets[start]}px, 0)`;
+    catalogDirty = false;
+  }
+
   function renderCatalog() {
-    const list = $('catalog'); list.replaceChildren(); discardLibraryURLs();
-    if (page !== 'library') return;
+    const list = catalogList;
+    if (page !== 'library') { catalogDirty = true; return; }
     $('add-code').disabled = !loaded;
     $('clear-search').hidden = !search.value;
+    discardLibraryURLs();
     const selected = M.categories.filter(category => catalogScopes.has(category));
     for (const b of scopeButtons) b.setAttribute('aria-pressed', String(b.dataset.scope ? catalogScopes.has(b.dataset.scope) : !selected.length));
     const query = M.codeOf(search.value);
     const words = query.split(/\s+/);
     const match = M.codePattern.test(query) ? resolvePart(query) : null;
-    const sections = new Map();
-    for (const entry of catalog.values()) {
-      const category = M.catalogCategory(entry.note, selected.length ? selected : undefined);
-      if (selected.length && !category) continue;
-      if (!sections.has(category)) sections.set(category, []);
-      sections.get(category).push(entry);
-    }
     visibleCodes = [];
+    catalogTokens = [];
     let total = 0, ready = 0;
     for (const category of [...M.categories, undefined]) {
-      const groups = M.groupCatalog(sections.get(category) || []).filter(({rows}) => rows.some(({entry}) => {
-        const details = M.vendorDetails(entry.code);
-        const text = M.codeOf([entry.code, ...entry.aliases, entry.note, details?.label, details?.variant].join(' '));
-        return entry === match || words.every(word => text.includes(word));
-      }));
+      if (selected.length && !selected.includes(category)) continue;
+      const groups = (catalogGrouped.get(category) || []).filter(({rows}) => rows.some(({entry}) =>
+        entry === match || words.every(word => searchKey.get(entry.code).includes(word))));
       if (!groups.length) continue;
       const order = ({rows}) => {
         const detail = M.vendorDetails(rows[0].entry.code);
@@ -672,31 +782,65 @@
       const visible = groups.flatMap(group => group.rows);
       visibleCodes.push(...visible.map(({entry}) => entry.code));
       total += visible.length; ready += visible.filter(row => hasQr(row.entry)).length;
-      list.append(renderCatalogSection(category, groups, visible.length));
+      catalogTokens.push({ type: 'section', category, count: visible.length, height: HEIGHT.section,
+        sig: `s|${category}|${visible.length}` });
+      let variant;
+      for (const group of groups) {
+        const detail = M.vendorDetails(group.rows[0].entry.code);
+        if (detail && detail.vendor === category && detail.variant !== variant) {
+          variant = detail.variant;
+          catalogTokens.push({ type: 'variant', text: variant, height: HEIGHT.variant, sig: `v|${variant}` });
+        }
+        if (group.rows.length === 2) {
+          catalogTokens.push({ type: 'pair', category, family: group.family, rows: group.rows, height: HEIGHT.pair,
+            sig: `p|${group.family}|${group.rows.map(rowSig).join('~')}` });
+        } else {
+          catalogTokens.push({ type: 'row', category, row: group.rows[0], height: HEIGHT.row,
+            sig: `r|${rowSig(group.rows[0], category)}` });
+        }
+      }
     }
+    catalogOffsets = [0];
+    for (const token of catalogTokens) catalogOffsets.push(catalogOffsets.at(-1) + token.height);
+    spacer.style.height = `${catalogOffsets.at(-1)}px`;
     $('catalog-count').textContent = loaded ? `显示 ${total} 条 · ${ready} 条已配码` : '料号库未就绪';
+    if (!total) {
+      const narrowed = Boolean(query || selected.length);
+      catalogTokens.push({ type: 'empty', height: HEIGHT.empty, reset: loaded && narrowed,
+        title: !loaded ? '料号库尚未就绪' : narrowed ? '没有匹配的料号' : '料号库还是空的',
+        message: !loaded ? '如果长时间未就绪，请重新打开 App。' : narrowed ? '试试少输几个字，或查看全部备注。' : '先新增料号，二维码可以稍后补。',
+        sig: `e|${!loaded}|${narrowed}` });
+      catalogOffsets.push(catalogOffsets.at(-1) + HEIGHT.empty);
+      spacer.style.height = `${catalogOffsets.at(-1)}px`;
+    }
+    catalogDirty = true;
+    visibleRange = [-1, -1];
+    renderCatalogWindow();
     renderBatchTools();
-    if (total) return;
-    const narrowed = Boolean(query || selected.length);
-    const empty = make('div', 'card empty catalog-empty');
-    empty.append(make('h2', '', !loaded ? '料号库尚未就绪' : narrowed ? '没有匹配的料号' : '料号库还是空的'),
-      make('p', '', !loaded ? '如果长时间未就绪，请重新打开 App。' : narrowed ? '试试少输几个字，或查看全部备注。' : '先新增料号，二维码可以稍后补。'));
-    if (loaded && narrowed) empty.append(button('重置搜索和筛选', 'tonal', () => {
-      search.value = ''; catalogScopes.clear(); renderCatalog(); scopeButtons[0].focus();
-    }));
-    list.append(empty);
   }
-  search.oninput = renderCatalog;
-  $('clear-search').onclick = () => { search.value = ''; renderCatalog(); search.focus(); };
+  let scrollRaf = 0;
+  window.addEventListener('scroll', () => {
+    if (page !== 'library' || scrollRaf) return;
+    scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; renderCatalogWindow(); });
+  }, { passive: true });
+  search.oninput = () => { catalogDirty = true; renderCatalog(); };
+  $('clear-search').onclick = () => { search.value = ''; catalogDirty = true; renderCatalog(); search.focus(); };
   for (const b of scopeButtons) b.onclick = () => {
     const {scope} = b.dataset;
     if (!scope) catalogScopes.clear();
     else if (!catalogScopes.delete(scope)) catalogScopes.add(scope);
-    renderCatalog();
+    catalogDirty = true; renderCatalog();
   };
   $('add-code').onclick = () => openEdit(undefined, '', catalogScopes.size === 1 ? [...catalogScopes][0] : '');
   function focusCatalog(code) {
-    const row = [...$('catalog').querySelectorAll('button[data-code]')].find(b => b.dataset.code === code);
+    const idx = catalogTokens.findIndex(t => (t.type === 'row' && t.row.entry.code === code) || (t.type === 'pair' && t.rows.some(r => r.entry.code === code)));
+    if (idx >= 0) {
+      const y = catalogOffsets[idx];
+      const top = window.scrollY + catalogList.getBoundingClientRect().top + y - 120;
+      window.scrollTo(0, Math.max(0, top));
+      renderCatalogWindow();
+    }
+    const row = [...windowEl.querySelectorAll('button[data-code]')].find(b => b.dataset.code === code);
     (row || $('catalog-filters').querySelector('[aria-pressed="true"]') || $('add-code')).focus();
   }
   let scanURL;
@@ -926,7 +1070,21 @@
     jumpCells[target].focus({preventScroll: true});
     jumpCells[target].scrollIntoView?.({block: 'nearest'});
   });
-  function render() { renderJob(); renderCatalog(); renderScan(); syncDisplay(); }
+  // Per-page dirty flags: a state change only rebuilds the active page, never all four.
+  const dirty = { queue: true, library: true, scan: true };
+  let catalogDirty = true;
+  function renderPage(name) {
+    if (name === 'queue') renderJob();
+    else if (name === 'library') renderCatalog();
+    else if (name === 'scan') renderScan();
+    dirty[name] = false;
+    syncDisplay();
+  }
+  function invalidate(...pages) {
+    const list = pages.length ? pages : ['queue', 'library', 'scan'];
+    for (const p of list) dirty[p] = true;
+    renderPage(nav.current());
+  }
   const matchDialog = $('match-dialog');
   let matchSource = '', matchBusy = false;
   function matchError(text) { $('match-error').textContent = text; $('match-error').hidden = !text; }
@@ -1172,7 +1330,7 @@
       cursor = 0;
     }
     try { await tx('readwrite', change); }
-    catch { render(); throw new Error('无法保存料号库，请检查本机剩余存储空间。'); }
+    catch { invalidate('queue', 'library', 'scan'); throw new Error('无法保存料号库，请检查本机剩余存储空间。'); }
     setCatalog(entries); return true;
   }
   $('edit-form').onsubmit = async e => {
@@ -1592,7 +1750,11 @@
     finally { setCatalogBusy(false); }
   };
   async function init() {
-    setCatalogBusy(false); render();
+    setCatalogBusy(false); invalidate('queue', 'library', 'scan');
+    nav.measure();
+    if (location.protocol.startsWith('http') && location.hostname !== 'partflow.invalid' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
     try { db = await openDb(); const entries = await tx('readonly', s => s.getAll()); M.index(entries); loaded = true; setCatalog(entries); }
     catch { tell('无法打开本机料号库。请尝试重新打开 App。'); }
     finally { setCatalogBusy(false); }

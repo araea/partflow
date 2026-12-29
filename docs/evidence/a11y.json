@@ -1,0 +1,155 @@
+{
+  "dom": {
+    "lang": "zh-CN",
+    "title": "顺码 · 料车扫码助手",
+    "skipLink": true,
+    "h1": 1,
+    "landmarks": {
+      "header": 11,
+      "main": 1,
+      "nav": 2,
+      "live": 4
+    },
+    "focusable": 11,
+    "buttons": 9,
+    "smallTargets": [],
+    "unlabeled": [],
+    "ariaCurrent": "queue",
+    "reducedMotionRule": true
+  },
+  "focusRing": {
+    "outlineWidth": "3px",
+    "outlineStyle": "none",
+    "outlineColor": "rgb(249, 251, 247)"
+  },
+  "focusVisible": {
+    "tag": "BUTTON",
+    "id": "sample",
+    "outlineWidth": "3px",
+    "matches": true
+  },
+  "ax": {
+    "nodes": 126,
+    "hasValidate": true,
+    "hasNav": true,
+    "sample": [
+      {
+        "role": "RootWebArea",
+        "name": "顺码 · 料车扫码助手"
+      },
+      {
+        "role": "link",
+        "name": "跳到主要内容"
+      },
+      {
+        "role": "navigation",
+        "name": "主导航"
+      },
+      {
+        "role": "StaticText",
+        "name": "跳到主要内容"
+      },
+      {
+        "role": "StaticText",
+        "name": "顺码"
+      },
+      {
+        "role": "navigation",
+        "name": "当前位置"
+      },
+      {
+        "role": "StaticText",
+        "name": "离线"
+      },
+      {
+        "role": "button",
+        "name": "清单"
+      },
+      {
+        "role": "button",
+        "name": "扫码"
+      },
+      {
+        "role": "button",
+        "name": "料号库"
+      },
+      {
+        "role": "button",
+        "name": "设置"
+      },
+      {
+        "role": "InlineTextBox",
+        "name": "跳到主要内容"
+      },
+      {
+        "role": "InlineTextBox",
+        "name": "顺码"
+      },
+      {
+        "role": "StaticText",
+        "name": "顺码"
+      },
+      {
+        "role": "InlineTextBox",
+        "name": "离线"
+      },
+      {
+        "role": "region",
+        "name": "清单工作台"
+      },
+      {
+        "role": "StaticText",
+        "name": "清单"
+      },
+      {
+        "role": "StaticText",
+        "name": "扫码"
+      },
+      {
+        "role": "StaticText",
+        "name": "料号库"
+      },
+      {
+        "role": "StaticText",
+        "name": "设置"
+      },
+      {
+        "role": "InlineTextBox",
+        "name": "顺码"
+      },
+      {
+        "role": "StaticText",
+        "name": "清单"
+      },
+      {
+        "role": "region",
+        "name": "清单文本"
+      },
+      {
+        "role": "InlineTextBox",
+        "name": "清单"
+      }
+    ]
+  },
+  "reducedMotionTokens": [
+    "0ms",
+    "0ms",
+    "0ms",
+    "0ms"
+  ],
+  "checks": {
+    "lang": true,
+    "title": true,
+    "skipLink": true,
+    "singleH1": true,
+    "landmarks": true,
+    "targets44": true,
+    "labeledInputs": true,
+    "ariaCurrent": true,
+    "focusRing3px": true,
+    "focusVisible": true,
+    "axTree": true,
+    "reducedMotion": true,
+    "reducedMotionRule": true
+  }
+}

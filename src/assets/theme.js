@@ -1,4 +1,4 @@
-// Applies the saved appearance before the first paint so reopening never flashes the wrong theme.
+// Applies saved appearance before the first paint so reopening never flashes the wrong theme.
 (() => {
   'use strict';
   let preferences = {};
@@ -9,4 +9,5 @@
   root.dataset.theme = mode;
   root.dataset.palette = ['olive', 'mist', 'indigo', 'clay'].includes(preferences.theme) ? preferences.theme : 'olive';
   root.dataset.textsize = preferences.textSize === 'large' ? 'large' : 'standard';
+  root.dataset.density = preferences.density === 'compact' ? 'compact' : 'comfortable';
 })();

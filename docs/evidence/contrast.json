@@ -1,0 +1,37 @@
+{
+  "sets": {
+    "dark/clay": {
+      "pairs": 20,
+      "min_ratio": 3.36
+    },
+    "dark/indigo": {
+      "pairs": 20,
+      "min_ratio": 3.36
+    },
+    "dark/mist": {
+      "pairs": 20,
+      "min_ratio": 3.41
+    },
+    "dark/olive": {
+      "pairs": 20,
+      "min_ratio": 3.41
+    },
+    "light/clay": {
+      "pairs": 20,
+      "min_ratio": 3.96
+    },
+    "light/indigo": {
+      "pairs": 20,
+      "min_ratio": 4.0
+    },
+    "light/mist": {
+      "pairs": 20,
+      "min_ratio": 3.95
+    },
+    "light/olive": {
+      "pairs": 20,
+      "min_ratio": 3.94
+    }
+  },
+  "failures": []
+}

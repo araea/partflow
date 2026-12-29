@@ -4,14 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f5f6ee" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#141710" media="(prefers-color-scheme: dark)">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; base-uri 'none'; form-action 'none'; worker-src 'none'">
-  <link rel="icon" type="image/svg+xml" href="mark.svg">
+  <meta name="theme-color" content="#F3F7EE" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0A0E07" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="顺码：料车排序单的离线扫码台。粘贴清单、配齐二维码、按地址逐件确认，数据只留在本机。">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="顺码">
+  <meta name="referrer" content="no-referrer">
+  <meta property="og:title" content="顺码 · 料车扫码助手">
+  <meta property="og:description" content="离线核验排序单、配码与逐件确认。">
+  <meta property="og:type" content="website">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; base-uri 'none'; form-action 'none'; worker-src 'self'; manifest-src 'self'">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <script src="theme.js"></script>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
+  <script src="tokens.js"></script>
+  <script src="nav.js"></script>
   <script src="model.js" defer></script>
   <script src="app.js" defer></script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"顺码","applicationCategory":"BusinessApplication","operatingSystem":"Android 13+","offers":{"@type":"Offer","price":"0"},"description":"料车排序单的离线扫码台"}</script>
   <title>顺码 · 料车扫码助手</title>
 </head>
 <body>
@@ -42,8 +57,9 @@
   <a class="skip" href="#main">跳到主要内容</a>
   <div class="app-shell">
     <header class="topbar" id="topbar">
-      <div class="brand"><img src="mark.svg" alt="" width="42" height="42"><div><span class="brand-name">顺码</span><span class="brand-caption">料车扫码助手</span></div></div>
-      <span class="offline"><span></span>离线工作台</span>
+      <div class="brand"><img src="icons/favicon.svg" alt="" width="36" height="36"><div><span class="brand-name">顺码</span><span class="brand-caption">料车扫码助手</span></div></div>
+      <nav class="breadcrumb" aria-label="当前位置"><span>顺码</span><span aria-hidden="true">/</span><strong id="breadcrumb-current">清单</strong></nav>
+      <span class="offline"><span></span>离线</span>
     </header>
     <main id="main" tabindex="-1">
       <section id="page-queue" class="page" aria-labelledby="queue-title">
@@ -124,6 +140,13 @@
                 <button type="button" class="seg-btn" data-size="large" aria-pressed="false">大</button>
               </div>
             </div>
+            <div class="theme-block">
+              <div class="theme-label" id="theme-density-label">列表密度</div>
+              <div class="segmented" role="group" aria-labelledby="theme-density-label" id="theme-density">
+                <button type="button" class="seg-btn" data-density="comfortable" aria-pressed="true">舒适</button>
+                <button type="button" class="seg-btn" data-density="compact" aria-pressed="false">紧凑</button>
+              </div>
+            </div>
           </div>
         </section>
         <section class="card info-card"><div class="info-icon tone-coral"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></div><div><h2>AI 转录提示词</h2><p>把提示词和「零件汇总」照片一起发给 AI，要求保留照片中的完整零件号。</p><button id="copy-prompt" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制提示词</button><details><summary>查看提示词</summary><pre id="prompt-text"></pre></details></div></section>
@@ -131,7 +154,8 @@
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>扫码显示</h2><p id="boost-help">显示二维码时保持屏幕常亮。扫完、退出扫码或切到后台后，会恢复系统亮度。</p><label class="toggle-row" for="boost"><span>扫码时提高屏幕亮度</span><input type="checkbox" id="boost" role="switch" aria-describedby="boost-help" checked></label></div></section>
         <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></div><div><h2>二维码序号</h2><p id="auto-serial-help">只对已知格式的雾灯、物产续号：雾灯六位、物产五位；乔路铭和未知供应商保持原样。同日期新箱序号更大时会从新序号继续，旧标签不会让计数回退。若要求记录实物序列号，请扫实物。</p><label class="toggle-row" for="auto-serial"><span>自动编号</span><input type="checkbox" id="auto-serial" role="switch" aria-describedby="auto-serial-help" checked></label></div></section>
         <aside class="card callout"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><p><strong>先确认二维码可复用。</strong>仅适用于同料号、同一码且现场允许扫屏的情况。若码内含单件序列号、批次等会变化的内容，须扫实物，不能用固定二维码替代。</p></aside>
-        <p class="version">顺码 1.12.0 <span>／</span> 料号、二维码和清单仅存本机</p>
+        <section class="card info-card"><div class="info-icon"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></div><div><h2>诊断信息</h2><p>仅记录本机运行错误的最近 30 条摘要，不上传。复制到剪贴板可用于排查。</p><button id="copy-diagnostics" class="btn tonal" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>复制诊断信息</button></div></section>
+        <p class="version">顺码 2.0.0 <span>／</span> 料号、二维码和清单仅存本机</p>
       </section>
       <section id="page-scan" class="page scan-page" aria-labelledby="scan-title" hidden>
         <header class="scan-bar"><button type="button" class="btn tonal" id="exit-scan"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>清单</button><h1 id="scan-title" tabindex="-1">扫码模式</h1><button type="button" class="btn text" id="undo">回退</button></header>
@@ -141,11 +165,13 @@
     </main>
     <nav class="dock" id="dock" aria-label="主导航">
       <button class="nav-btn" type="button" data-page="queue" aria-current="page"><span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-queue"/></svg></span><span>清单</span></button>
+      <button class="nav-btn" type="button" data-page="scan"><span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg></span><span>扫码</span></button>
       <button class="nav-btn" type="button" data-page="library"><span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-library"/></svg></span><span>料号库</span></button>
       <button class="nav-btn" type="button" data-page="settings"><span class="nav-icon"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></span><span>设置</span></button>
     </nav>
   </div>
   <div id="notice" class="notice" role="status" aria-atomic="true"></div>
+  <p id="nav-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></p>
   <dialog id="edit-dialog" aria-labelledby="edit-title">
     <form id="edit-form" class="sheet" novalidate>
       <div class="sheet-grip" aria-hidden="true"></div><header class="sheet-header"><div><div class="overline">物料二维码</div><h2 id="edit-title">新增料号</h2></div><button class="btn icon-btn tonal" type="button" id="edit-close" aria-label="关闭编辑"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>

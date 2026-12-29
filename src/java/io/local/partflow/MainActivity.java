@@ -47,9 +47,36 @@ public final class MainActivity extends Activity {
     private static final String HOME = ORIGIN + "/index.html";
     private static final int PICK = 22, SAVE = 23, PICK_QR = 24, MAX_BACKUP = 64 * 1024 * 1024;
     private static final int MAX_LEGACY_BASE64 = ((8 * 1024 * 1024 + 2) / 3) * 4;
-    private static final Map<String, String> ASSETS = Map.of(
-        "/index.html", "text/html", "/style.css", "text/css", "/model.js", "text/javascript",
-        "/app.js", "text/javascript", "/theme.js", "text/javascript", "/mark.svg", "image/svg+xml");
+    private static final Map<String, String> RESPONSE_HEADERS = Map.of(
+        "X-Content-Type-Options", "nosniff", "Cache-Control", "no-store", "Referrer-Policy", "no-referrer");
+    private static final Map<String, String> ASSETS = Map.ofEntries(
+        Map.entry("/index.html", "text/html"),
+        Map.entry("/offline.html", "text/html"),
+        Map.entry("/style.css", "text/css"),
+        Map.entry("/tokens.css", "text/css"),
+        Map.entry("/model.js", "text/javascript"),
+        Map.entry("/app.js", "text/javascript"),
+        Map.entry("/theme.js", "text/javascript"),
+        Map.entry("/tokens.js", "text/javascript"),
+        Map.entry("/nav.js", "text/javascript"),
+        Map.entry("/sw.js", "text/javascript"),
+        Map.entry("/manifest.webmanifest", "application/manifest+json"),
+        Map.entry("/mark.svg", "image/svg+xml"),
+        Map.entry("/icons/favicon.svg", "image/svg+xml"),
+        Map.entry("/icons/icon.svg", "image/svg+xml"),
+        Map.entry("/icons/icon-maskable.svg", "image/svg+xml"),
+        Map.entry("/icons/icon-monochrome.svg", "image/svg+xml"),
+        Map.entry("/icons/icon-16.png", "image/png"),
+        Map.entry("/icons/icon-32.png", "image/png"),
+        Map.entry("/icons/icon-48.png", "image/png"),
+        Map.entry("/icons/icon-72.png", "image/png"),
+        Map.entry("/icons/apple-touch-180.png", "image/png"),
+        Map.entry("/icons/icon-192.png", "image/png"),
+        Map.entry("/icons/icon-512.png", "image/png"),
+        Map.entry("/icons/icon-1024.png", "image/png"),
+        Map.entry("/icons/maskable-192.png", "image/png"),
+        Map.entry("/icons/maskable-512.png", "image/png"),
+        Map.entry("/icons/monochrome-512.png", "image/png"));
     private WebView web;
     private FrameLayout root;
     private ValueCallback<Uri[]> picker;
@@ -98,11 +125,10 @@ public final class MainActivity extends Activity {
                     try {
                         if ("/qr.svg".equals(path) && uri.getEncodedQuery() != null && uri.getEncodedQuery().length() <= 3 * QrCode.MAX_TEXT_BYTES + 5) {
                             byte[] svg = QrCode.svg(uri.getQueryParameter("text")).getBytes(StandardCharsets.UTF_8);
-                            return new WebResourceResponse("image/svg+xml", "UTF-8", 200, "OK",
-                                Map.of("X-Content-Type-Options", "nosniff", "Cache-Control", "no-store"), new ByteArrayInputStream(svg));
+                            return new WebResourceResponse("image/svg+xml", "UTF-8", 200, "OK", RESPONSE_HEADERS, new ByteArrayInputStream(svg));
                         }
                         if (ASSETS.containsKey(path)) return new WebResourceResponse(ASSETS.get(path), "UTF-8", 200, "OK",
-                            Map.of("X-Content-Type-Options", "nosniff", "Cache-Control", "no-store"), getAssets().open(path.substring(1)));
+                            RESPONSE_HEADERS, getAssets().open(path.substring(1)));
                     } catch (IOException | WriterException ignored) {}
                 }
                 return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
@@ -235,10 +261,10 @@ public final class MainActivity extends Activity {
         if (web != null) web.evaluateJavascript("window.partFlowNativeMessage?.(" + JSONObject.quote(text) + ")", null);
     }
 
-    private void applyDark(boolean dark) { applyDark(dark, dark ? "#141710" : "#F5F6EE"); }
+    private void applyDark(boolean dark) { applyDark(dark, dark ? "#0A0E07" : "#F3F7EE"); }
 
     private void applyDark(boolean dark, String background) {
-        String fallback = dark ? "#141710" : "#F5F6EE";
+        String fallback = dark ? "#0A0E07" : "#F3F7EE";
         int color;
         try {
             color = Color.parseColor(background != null && background.matches("#[0-9A-Fa-f]{6}") ? background : fallback);

@@ -1,0 +1,48 @@
+{
+  "name": "准线 · Precision Lattice",
+  "version": "2.0.0",
+  "palettes": {
+    "olive": { "hue": 128, "chroma": 0.115 },
+    "mist": { "hue": 183, "chroma": 0.085 },
+    "indigo": { "hue": 274, "chroma": 0.145 },
+    "clay": { "hue": 47, "chroma": 0.115 }
+  },
+  "status": {
+    "success": { "hue": 150, "chroma": 0.115 },
+    "warn": { "hue": 62, "chroma": 0.12 },
+    "danger": { "hue": 26, "chroma": 0.165 }
+  },
+  "space": [0, 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64],
+  "radius": { "none": 0, "xs": 4, "sm": 6, "md": 8, "lg": 12, "xl": 20, "pill": 999 },
+  "type": {
+    "display": [ "2.625rem", 1.08, 800, -0.035 ],
+    "title": [ "1.5rem", 1.2, 760, -0.025 ],
+    "heading": [ "1.125rem", 1.35, 720, -0.015 ],
+    "body": [ "0.9375rem", 1.55, 450, 0 ],
+    "secondary": [ "0.8125rem", 1.5, 500, 0 ],
+    "caption": [ "0.75rem", 1.4, 600, 0 ],
+    "code": [ "0.875rem", 1.45, 600, 0 ],
+    "metric": [ "1.375rem", 1.2, 760, -0.02 ]
+  },
+  "motion": {
+    "press": { "duration": 90, "curve": [0.2, 0, 0.38, 0.9] },
+    "state": { "duration": 150, "curve": [0.2, 0, 0.38, 0.9] },
+    "geometry": { "duration": 240, "curve": [0.2, 0, 0.38, 0.9] },
+    "sheet": { "duration": 280, "curve": [0.2, 0, 0.38, 0.9] },
+    "settle": { "stiffness": 520, "damping": 38, "mass": 1 }
+  },
+  "touch": { "min": 44, "preferred": 48, "gap": 8 },
+  "gesture": {
+    "directionLock": 16,
+    "verticalDominance": 1.2,
+    "distanceRatio": 0.28,
+    "velocityThreshold": 0.45,
+    "projection": 180,
+    "rubberBand": 0.28,
+    "edgeBounceMax": 72,
+    "interruptTolerance": 4,
+    "historyWindow": 100,
+    "maxConcurrent": 2
+  },
+  "z": { "dock": 10, "notice": 20, "backdrop": 100, "dialog": 110, "pager": 5 }
+}

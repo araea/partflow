@@ -2,39 +2,38 @@
 
 ## 结构
 
-本地 WebView + HTML/CSS/JS UI，Android 侧只做三件事：照片选择、二维码解析、文件读写。
+本地 WebView + HTML/CSS/JS UI，Android 侧只做照片选择、二维码解析、文件读写与资源拦截。
 
-- App 资源随 APK 更新。WebView 禁用缓存，启动时清理旧缓存，避免升级后仍执行上一版的
-  HTML/JS。
+- App 资源随 APK 更新。WebView 禁用缓存，启动时清理旧缓存，避免升级后仍执行上一版
+  HTML/JS；响应头带 `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。
 - Android 使用系统照片选择器、`ImageDecoder` 和 [ZXing](https://github.com/zxing/zxing)
-  在后台解析二维码。
+  在后台解析二维码；`QrCode.svg` 带 128 条 LRU 缓存，减少重复生成。
 - IndexedDB 保存二维码原文（旧图按需保留）；扫码时按原文生成 SVG。localStorage 保存当前
-  任务、进度和偏好。不依赖远程服务。
-- `theme.js` 只是首帧前的小脚本：读取本机的明暗、主题色和字号偏好并写到 `<html>` 的
-  `data-*` 上，不处理其他逻辑，因此不会拖慢启动。
+  任务、进度、偏好和最近 30 条本机错误摘要。不依赖远程服务。
+- `tokens/spec.json` 是设计令牌的取值源；`scripts/make-tokens.mjs` 生成 OKLCH 派生的
+  `src/assets/tokens.css` 与 `src/assets/tokens.js`，`scripts/audit-contrast.py` 校验 8 套
+  色板 × 20 组角色对比度。
+- `src/assets/nav.js` 独立实现四页横向手势分页、导航定位器与状态机；`src/assets/app.js`
+  按页失效渲染，目录用定高虚拟窗口与 DOM 节点池，搜索用预计算键与分组缓存。
+- `scripts/make-icons.py` 从同一几何生成完整图标矩阵，含 Android 自适应与单色矢量图标。
 
 ## 设计
 
-料号库采用 Material 3 Expressive 的[筛选芯片](https://m3.material.io/components/chips/guidelines)
-与形状、色彩分层，参考 [Apple HIG 搜索字段](https://developer.apple.com/design/human-interface-guidelines/search-fields)
-和 [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/) 的可见焦点、高对比度、回流与触控目标。
-二维码编辑使用 M3 Expressive 的[动作分组](https://m3.material.io/components/button-groups/overview)，
-采用 [Apple HIG 文本字段](https://developer.apple.com/design/human-interface-guidelines/text-fields)
-建议的持久标签，并提供字段错误提示、可见键盘焦点和至少 48 像素高的按钮。
+统一纲领见 [design-system.md](design-system.md)，组件矩阵见 [components.md](components.md)，
+手势阈值、冲突矩阵与状态机见 [gestures.md](gestures.md)。跨体系样本涵盖 Material 3
+Expressive、Mantine、shadcn/ui、Ant Design、Ant Design X、HeroUI、Base UI、React Aria、
+Apple HIG、Fluent 2、MUI、Chakra UI、Radix UI、Ark UI、daisyUI、MICL、GOV.UK、Carbon、
+Spectrum、Vercel UI SDK。
 
-批量管理使用 [M3 Expressive 分段列表](https://m3.material.io/components/lists/guidelines)
-和操作分组，以及 [Apple HIG 的取消／破坏性按钮区分](https://developer.apple.com/design/human-interface-guidelines/buttons)，
-支持键盘焦点、原生复选框和读屏状态通知。
-
-扫码定位使用 [M3 底部面板](https://m3.material.io/components/bottom-sheets/guidelines)与网格
-选择：每个序号都是至少 44 像素的触控目标，已扫、当前、未扫、待配码同时用填充和标记区分，
-方向键、Home／End 在网格内移动焦点，打开时自动聚焦并滚动到当前件。
-
-外观设置沿用 [M3 Expressive 分段按钮](https://m3.material.io/components/segmented-buttons/overview)
-与色彩角色（primary／tonal／surface 等）组织四套浅深色板，检查过正文、按钮和焦点环的对比度；
-主题色用原生单选控件承载，保留键盘焦点与读屏语义。未做完整无障碍合规审计。
-
-重建的二维码带标准白色留白，不跟随深色主题变色。
+- 令牌：4px 原子 / 8px 主节律，48px 触控底线、44px 绝对下限，6px 控件 / 8px 表面 /
+  12px 卡片圆角，3px 焦点环，1px 细线分层，productive 曲线 `cubic-bezier(0.2,0,0.38,0.9)`。
+- 文字：正文 15px/1.55，次级 13px/1.5，说明 12px/1.4；料号、地址、数量、日期与序号
+  用等宽数字 + `tabular-nums`。
+- 对比度：8 套色板全部通过 WCAG 2.2 AA（正文 ≥4.5:1，交互与焦点 ≥3:1，主正文 ≥7:1）。
+- 无障碍：原生 `<dialog>`、语义地标、可见焦点、读屏播报、44px 以上触控目标、键盘等价
+  操作与 `prefers-reduced-motion` 归零。实审数据见 `docs/evidence/a11y.json`。
+- PWA：manifest、service worker、离线兜底页与图标矩阵；浏览器宿主可安装并离线使用，
+  Android WebView 仍直接读 APK 内置资源。审计见 `docs/evidence/pwa.json`。
 
 ## 构建
 
@@ -47,10 +46,20 @@
 ## 测试
 
 ```sh
-node --test test/model.test.js        # 纯逻辑测试
+node scripts/make-tokens.mjs --check
+python3 scripts/audit-contrast.py
+python3 scripts/make-icons.py --check
+node --test test/model.test.js
+NODE_PATH=$HOME/dev/partflow-smoke/node_modules node --test test/smoke.cjs
+node test/nav.test.cjs
+node test/visual.cjs
+node test/a11y.cjs
+node test/pwa.cjs
+node test/bench.cjs --baseline --root build/baseline-assets
+node test/bench.cjs
 ```
 
-二维码识别和重建的往返测试（先构建）：
+二维码识别与重建的往返测试（先构建）：
 
 ```sh
 CP=build/classes:build/deps/zxing-core-3.5.3.jar
@@ -59,8 +68,4 @@ javac -cp "$CP" -d build/test-classes test/QrCodeTest.java
 java -cp "build/test-classes:$CP" io.local.partflow.QrCodeTest
 ```
 
-可选的 DOM 冒烟测试需要 `jsdom` 和 `fake-indexeddb`，不替代真机与实际扫码枪联调：
-
-```sh
-NODE_PATH=/path/to/node_modules node --test test/smoke.cjs
-```
+浏览器测试全部在离屏 headless Chromium 中完成，不操作当前手机屏幕或前台。

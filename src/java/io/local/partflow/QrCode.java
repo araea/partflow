@@ -15,6 +15,7 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.google.zxing.qrcode.encoder.ByteMatrix;
 import com.google.zxing.qrcode.encoder.Encoder;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 final class QrCode {
@@ -56,8 +57,17 @@ final class QrCode {
             && text.getBytes(StandardCharsets.UTF_8).length <= MAX_TEXT_BYTES;
     }
 
+    private static final int CACHE_LIMIT = 128;
+    private static final Map<String, String> SVG_CACHE = new LinkedHashMap<>(CACHE_LIMIT, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, String> eldest) { return size() > CACHE_LIMIT; }
+    };
+
     static String svg(String text) throws WriterException {
         if (!validText(text)) throw new WriterException("Invalid QR text");
+        synchronized (SVG_CACHE) {
+            String cached = SVG_CACHE.get(text);
+            if (cached != null) return cached;
+        }
         var hints = StandardCharsets.US_ASCII.newEncoder().canEncode(text) ? Map.<EncodeHintType, String>of()
             : Map.of(EncodeHintType.CHARACTER_SET, "UTF-8");
         ByteMatrix matrix = Encoder.encode(text, ErrorCorrectionLevel.M, hints).getMatrix();
@@ -73,6 +83,8 @@ final class QrCode {
                     .append('h').append(x - start).append("v1H").append(start + QUIET_ZONE).append('z');
             }
         }
-        return svg.append("'/></svg>").toString();
+        String result = svg.append("'/></svg>").toString();
+        synchronized (SVG_CACHE) { SVG_CACHE.put(text, result); }
+        return result;
     }
 }

@@ -36,11 +36,16 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     req.onsuccess = () => { req.result.close(); resolve(); };
     req.onerror = reject;
   });
-  const files = {'/index.html': 'text/html', '/theme.js': 'text/javascript', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
   const server = createServer(async (req, res) => {
-    if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
-    const buf = await readFile(join(__dirname, '../src/assets', req.url));
-    res.writeHead(200, {'Content-Type': `${files[req.url]}; charset=utf-8`}).end(buf);
+    const path = req.url.split('?')[0];
+    if (path === '/qr.svg') { res.writeHead(200, {'Content-Type': 'image/svg+xml'}).end('<svg xmlns="http://www.w3.org/2000/svg"/>'); return; }
+    const ext = path.slice(path.lastIndexOf('.'));
+    const mime = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json'}[ext];
+    if (!mime) { res.writeHead(404).end(); return; }
+    try {
+      const buf = await readFile(join(__dirname, '../src/assets', path));
+      res.writeHead(200, {'Content-Type': `${mime}; charset=utf-8`}).end(buf);
+    } catch { res.writeHead(404).end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const errors = [];
@@ -58,7 +63,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
   const {window: w} = dom;
   const d = w.document;
   const byId = id => d.getElementById(id);
-  const nav = id => d.querySelector(`[data-page="${id}"]`).click();
+  const nav = id => d.querySelector(`.nav-btn[data-page="${id}"]`).click();
   const clickText = (node, text) => [...node.querySelectorAll('button')].find(btn => btn.textContent === text).click();
   try {
     await until(() => typeof w.partFlowBack === 'function' && w.SortQR);
@@ -196,7 +201,7 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
     try {
       const current = fresh.window, doc = current.document;
       const get = id => doc.getElementById(id);
-      const go = page => doc.querySelector(`[data-page="${page}"]`).click();
+      const go = page => doc.querySelector(`.nav-btn[data-page="${page}"]`).click();
       const openLegacy = () => doc.querySelector('[data-code="DEMO"]').click();
       await until(() => typeof current.partFlowBack === 'function');
       go('library'); await until(() => doc.querySelector('[data-code="DEMO"]'));
@@ -391,11 +396,16 @@ test('catalog upgrade and filters, suffix matching, QR conversion and scan progr
 
 test('batch and manual production-date updates keep every other label field', async () => {
   const idb = new IDBFactory();
-  const files = {'/index.html': 'text/html', '/theme.js': 'text/javascript', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
   const server = createServer(async (req, res) => {
-    if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
-    const buf = await readFile(join(__dirname, '../src/assets', req.url));
-    res.writeHead(200, {'Content-Type': `${files[req.url]}; charset=utf-8`}).end(buf);
+    const path = req.url.split('?')[0];
+    if (path === '/qr.svg') { res.writeHead(200, {'Content-Type': 'image/svg+xml'}).end('<svg xmlns="http://www.w3.org/2000/svg"/>'); return; }
+    const ext = path.slice(path.lastIndexOf('.'));
+    const mime = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json'}[ext];
+    if (!mime) { res.writeHead(404).end(); return; }
+    try {
+      const buf = await readFile(join(__dirname, '../src/assets', path));
+      res.writeHead(200, {'Content-Type': `${mime}; charset=utf-8`}).end(buf);
+    } catch { res.writeHead(404).end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const errors = [];
@@ -411,7 +421,7 @@ test('batch and manual production-date updates keep every other label field', as
   });
   const {window: w} = dom;
   const d = w.document, byId = id => d.getElementById(id);
-  const nav = id => d.querySelector(`[data-page="${id}"]`).click();
+  const nav = id => d.querySelector(`.nav-btn[data-page="${id}"]`).click();
   const rows = () => [...d.querySelectorAll('.catalog-row')];
   const dbEntry = code => new Promise((resolve, reject) => {
     const req = idb.open('partflow-local', 4);
@@ -483,11 +493,16 @@ test('batch and manual production-date updates keep every other label field', as
 
 test('scan locator sheet jumps forward with consent, backward without, and validates numbers', async () => {
   const idb = new IDBFactory();
-  const files = {'/index.html': 'text/html', '/theme.js': 'text/javascript', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
   const server = createServer(async (req, res) => {
-    if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
-    const buf = await readFile(join(__dirname, '../src/assets', req.url));
-    res.writeHead(200, {'Content-Type': `${files[req.url]}; charset=utf-8`}).end(buf);
+    const path = req.url.split('?')[0];
+    if (path === '/qr.svg') { res.writeHead(200, {'Content-Type': 'image/svg+xml'}).end('<svg xmlns="http://www.w3.org/2000/svg"/>'); return; }
+    const ext = path.slice(path.lastIndexOf('.'));
+    const mime = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json'}[ext];
+    if (!mime) { res.writeHead(404).end(); return; }
+    try {
+      const buf = await readFile(join(__dirname, '../src/assets', path));
+      res.writeHead(200, {'Content-Type': `${mime}; charset=utf-8`}).end(buf);
+    } catch { res.writeHead(404).end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const errors = [];
@@ -592,11 +607,16 @@ test('scan locator sheet jumps forward with consent, backward without, and valid
 
 test('appearance settings apply instantly, persist, and survive a restart', async () => {
   const idb = new IDBFactory();
-  const files = {'/index.html': 'text/html', '/theme.js': 'text/javascript', '/model.js': 'text/javascript', '/app.js': 'text/javascript', '/style.css': 'text/css', '/mark.svg': 'image/svg+xml'};
   const server = createServer(async (req, res) => {
-    if (!Object.hasOwn(files, req.url)) { res.writeHead(404).end(); return; }
-    const buf = await readFile(join(__dirname, '../src/assets', req.url));
-    res.writeHead(200, {'Content-Type': `${files[req.url]}; charset=utf-8`}).end(buf);
+    const path = req.url.split('?')[0];
+    if (path === '/qr.svg') { res.writeHead(200, {'Content-Type': 'image/svg+xml'}).end('<svg xmlns="http://www.w3.org/2000/svg"/>'); return; }
+    const ext = path.slice(path.lastIndexOf('.'));
+    const mime = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json'}[ext];
+    if (!mime) { res.writeHead(404).end(); return; }
+    try {
+      const buf = await readFile(join(__dirname, '../src/assets', path));
+      res.writeHead(200, {'Content-Type': `${mime}; charset=utf-8`}).end(buf);
+    } catch { res.writeHead(404).end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const errors = [];
@@ -628,21 +648,21 @@ test('appearance settings apply instantly, persist, and survive a restart', asyn
     assert.equal(root.dataset.textsize, 'standard');
     assert.equal(pressed('theme-mode'), 'true,false,false');
     assert.equal(pressed('theme-textsize'), 'true,false');
-    assert.deepEqual(screen.at(-1), [false, '#F5F6EE']);
+    assert.deepEqual(screen.at(-1), [false, w.PartFlowTokens.palettes.olive.light.paper]);
 
-    doc.querySelector('[data-page="settings"]').click();
+    doc.querySelector('.nav-btn[data-page="settings"]').click();
     assert.equal(get('page-settings').hidden, false);
     clickText(get('theme-mode'), '深色');
     assert.equal(root.dataset.theme, 'dark');
     assert.equal(pressed('theme-mode'), 'false,false,true');
     assert.deepEqual(JSON.parse(w.localStorage.getItem('partflow-preferences')), {boost: false, themeMode: 'dark'});
-    assert.deepEqual(screen.at(-1), [true, '#141710']);
+    assert.deepEqual(screen.at(-1), [true, w.PartFlowTokens.palettes.olive.dark.paper]);
 
     const mist = get('theme-palette').querySelector('input[value="mist"]');
     mist.checked = true; mist.dispatchEvent(new w.Event('change', {bubbles: true}));
     assert.equal(root.dataset.palette, 'mist');
     assert.equal(JSON.parse(w.localStorage.getItem('partflow-preferences')).theme, 'mist');
-    assert.deepEqual(screen.at(-1), [true, '#0F1614'], 'the native window follows the themed paper color');
+    assert.deepEqual(screen.at(-1), [true, w.PartFlowTokens.palettes.mist.dark.paper], 'the native window follows the themed paper color');
     assert.equal(get('theme-palette').querySelectorAll('input:checked').length, 1);
     assert.equal(get('theme-palette').querySelector('input:checked').value, 'mist');
 
@@ -660,7 +680,7 @@ test('appearance settings apply instantly, persist, and survive a restart', asyn
     assert.equal(root2.dataset.textsize, 'large');
     assert.equal(restarted.page.window.document.querySelector('#theme-palette input:checked').value, 'mist');
     assert.equal(restarted.page.window.document.querySelector('#theme-mode [data-mode="dark"]').getAttribute('aria-pressed'), 'true');
-    assert.deepEqual(restarted.screen.at(-1), [true, '#0F1614']);
+    assert.deepEqual(restarted.screen.at(-1), [true, restarted.page.window.PartFlowTokens.palettes.mist.dark.paper]);
     assert.deepEqual(errors, []);
     restarted.page.window.close();
 

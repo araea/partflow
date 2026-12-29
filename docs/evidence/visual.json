@@ -1,0 +1,142 @@
+{
+  "comparisons": {
+    "density": {
+      "variants": [
+        {
+          "name": "A·舒适 56px",
+          "height": 56,
+          "visibleRows": 6,
+          "rowHeight": 56,
+          "minTarget": 56,
+          "audit": 0
+        },
+        {
+          "name": "B·紧凑 48px",
+          "height": 48,
+          "visibleRows": 7,
+          "rowHeight": 48,
+          "minTarget": 48,
+          "audit": 0
+        },
+        {
+          "name": "C·极限 44px",
+          "height": 44,
+          "visibleRows": 7,
+          "rowHeight": 44,
+          "minTarget": 44,
+          "audit": 0
+        }
+      ],
+      "chosen": "B·紧凑 48px",
+      "reason": "48px 满足 M3 48dp 与 WCAG 44px 底线，比 56px 同屏多 2–3 行；44px 无安全余量"
+    },
+    "header": {
+      "variants": [
+        {
+          "name": "方案 A",
+          "topbarHeight": 60,
+          "composerTop": 150,
+          "breadcrumbVisible": true,
+          "overlap": false
+        },
+        {
+          "name": "方案 B",
+          "topbarHeight": 48,
+          "composerTop": 142,
+          "breadcrumbVisible": false,
+          "overlap": false
+        },
+        {
+          "name": "方案 C",
+          "topbarHeight": 52,
+          "composerTop": 127,
+          "breadcrumbVisible": true,
+          "overlap": false
+        }
+      ],
+      "chosen": "方案 A",
+      "reason": "面包屑常驻且页标题不挤占首屏，清单输入框起始位置与方案 C 接近但层级更清楚"
+    },
+    "scan": {
+      "variants": [
+        {
+          "name": "方案 A",
+          "qrSize": 388,
+          "advanceVisible": true,
+          "advanceBottom": 711,
+          "dockVisible": true
+        },
+        {
+          "name": "方案 B",
+          "qrSize": 388,
+          "advanceVisible": true,
+          "advanceBottom": 711,
+          "dockVisible": false
+        },
+        {
+          "name": "方案 C",
+          "qrSize": 388,
+          "advanceVisible": true,
+          "advanceBottom": 707,
+          "dockVisible": true
+        }
+      ],
+      "chosen": "方案 A",
+      "reason": "三方案二维码均为 388px（受容器宽度限制）；A 保留四页 Dock 与手势定位联动，确认按钮底边 711px 完全在首屏内"
+    }
+  },
+  "shots": {
+    "light-queue": "light-queue.png",
+    "light-library": "light-library.png",
+    "light-settings": "light-settings.png",
+    "light-scan": "light-scan.png",
+    "light-sheet": "light-sheet.png",
+    "dark-queue": "dark-queue.png",
+    "dark-library": "dark-library.png",
+    "dark-settings": "dark-settings.png",
+    "dark-scan": "dark-scan.png",
+    "dark-sheet": "dark-sheet.png"
+  },
+  "audits": {
+    "light-queue": {
+      "horizontalOverflow": 0,
+      "rowCount": 0,
+      "smallTargets": [],
+      "clipped": [],
+      "problems": []
+    },
+    "light-library": {
+      "horizontalOverflow": 0,
+      "rowCount": 12,
+      "smallTargets": [],
+      "clipped": [],
+      "problems": []
+    },
+    "dark-queue": {
+      "horizontalOverflow": 0,
+      "rowCount": 12,
+      "smallTargets": [],
+      "clipped": [],
+      "problems": []
+    },
+    "dark-library": {
+      "horizontalOverflow": 0,
+      "rowCount": 12,
+      "smallTargets": [],
+      "clipped": [],
+      "problems": []
+    }
+  },
+  "pixels": {
+    "light": {
+      "shot": "/data/data/com.termux/files/home/dev/partflow/docs/evidence/shots/pixel-light.png",
+      "samples": 3,
+      "failures": []
+    },
+    "dark": {
+      "shot": "/data/data/com.termux/files/home/dev/partflow/docs/evidence/shots/pixel-dark.png",
+      "samples": 1,
+      "failures": []
+    }
+  }
+}

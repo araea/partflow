@@ -1,0 +1,98 @@
+{
+  "results": [
+    {
+      "name": "deep link initial page",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "breadcrumb sync",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "dock aria-current",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "sub-threshold drag rolls back",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "long drag advances one page",
+      "pass": true,
+      "detail": "idle"
+    },
+    {
+      "name": "boundary page does not overflow",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "vertical drag locked to scroll",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "fast flick switches page",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "dialog blocks pager",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "text input blocks pager",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "Alt+ArrowRight keyboard equivalent",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "horizontal wheel switches page",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "history back restores page",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "deep link restores query and scope",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "mid-transition reverse cancels to queue",
+      "pass": true,
+      "detail": "scrolling"
+    },
+    {
+      "name": "rapid consecutive swipes advance twice",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "transform frame budget < 8ms",
+      "pass": true,
+      "detail": "max 0.100ms avg 0.005ms"
+    },
+    {
+      "name": "reduced motion switches instantly",
+      "pass": true,
+      "detail": "{\"state\":\"idle\",\"active\":3,\"target\":3,\"width\":388,\"offset\":0}"
+    }
+  ],
+  "frames": {
+    "max": 0.10000000894069672,
+    "avg": 0.005000000198682149
+  }
+}
